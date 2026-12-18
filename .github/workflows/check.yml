@@ -19,13 +19,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  python-linux:
+    # Checks that need only Python run on Linux. The modules listed here use no
+    # Property list tools, Keychain or Bash 3.2; tests/test_ci_workflow.py checks that.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         python-version: ['3.9', '3.13']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install ruff==0.15.1
+      - run: ruff check --no-cache .
+      - run: python lib/ecctools.py scan README.md AGENTS.md stack.conf docs kit skills machine openclaw-plugins lib bin tests
+      - run: python -m unittest tests.test_kit tests.test_kit_templates tests.test_kit_defaults tests.test_kit_plan_json tests.test_plan_json tests.test_plan_json_fixtures tests.test_plan_json_parser tests.test_scan tests.test_scrubbing tests.test_restore tests.test_openclaw_restore tests.test_merge_settings tests.test_gh_command_drain tests.test_spec_lint_cmd tests.test_ecc_drift tests.test_ci_workflow
+  check:
+    # The full runner, on macOS: plutil, /bin/bash 3.2 and the bootstrap tests
+    # need it. The image is pinned so a new macos-latest cannot change results.
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.13']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

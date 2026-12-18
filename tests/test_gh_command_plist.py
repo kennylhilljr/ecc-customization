@@ -1,7 +1,7 @@
 """The command drain's launchd plist template and render-plist.
 
 Run from the repository root: python3 -m unittest discover -s tests
-This only renders text. It never installs, loads or runs launchctl.
+This only renders text; it installs and loads nothing.
 """
 import os
 import plistlib

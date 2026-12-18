@@ -363,7 +363,7 @@ The Python restore refuses an existing destination and unsafe archive members (a
 python3 tests/test_ecc_operator.py
 ```
 
-`.github/workflows/check.yml` runs `sh scripts/check.sh` for every pull request and push to `main` on macOS with Python 3.9 and 3.13; [docs/ci.md](docs/ci.md) describes it.
+`.github/workflows/check.yml` runs for every pull request and push to `main`: the Python-only checks on a pinned Ubuntu image with Python 3.9 and 3.13, and `sh scripts/check.sh` on a pinned macOS image with Python 3.13; [docs/ci.md](docs/ci.md) describes it.
 
 There is no coverage report. `tests/` holds `unittest` tests for the `ops` step, `merge-settings`, `openclaw-gh-app-token`, `openclaw-gh-command-drain` (`tests/test_gh_command_drain.py`) and the check runner, and for these `lib/ecctools.py` helpers:
 
@@ -376,6 +376,7 @@ There is no coverage report. `tests/` holds `unittest` tests for the `ops` step,
 - `test_kit_defaults.py`: the kit's per-unit cost ceiling against the plan template default, the gemini standard model preference, and the risk to tier rule in the plan template.
 - `test_gh_command_plist.py`: the plist template has no account paths, keeps `QueueDirectories`, uses a 21600 second backstop, and `render-plist` fills every token, escapes XML and refuses unknown tokens.
 - `test_stack_pins.py`: `ECC_VERSION` and the CLI pins are exact versions, `plugin-version` reads a fake CLI, and the `ecc` step carries the mismatch warning.
+- `test_ci_workflow.py`: the Linux and macOS job split, pinned runner images, and that no Linux-listed test module needs a macOS-only tool.
 - `test_restore.py`: `restore --dry-run` writes nothing, with or without `--overwrite`.
 - `test_openclaw_restore.py`: `openclaw-restore` success, refused members, checksum checks, archives without an `openclaw` directory and staging cleanup.
 
