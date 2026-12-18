@@ -14,6 +14,7 @@ and a secret scan. Standard library only; Python 3.9 or newer.
     ecctools.py scan PATH...
     ecctools.py spec-lint --plan FILE... [--spec FILE] [--test-plan FILE] [--tests DIR]
     ecctools.py render-plist [--template FILE] [--home DIR] [--python PATH] [--node-bin DIR]
+    ecctools.py plugin-version CLI [PLUGIN]
     ecctools.py drift [--stack FILE] [--home DIR] [--launchd-dir DIR] [--mcp-config FILE]...
     ecctools.py merge-settings --source FILE --target FILE [--home DIR]
                                [--github-dir DIR] [--dry-run]
@@ -1855,6 +1856,11 @@ def main(argv=None):
     rp.add_argument("--home", default=os.path.expanduser("~"))
     rp.add_argument("--python", help="default: python3 on PATH")
     rp.add_argument("--node-bin", help="folder holding node (default: where node is on PATH)")
+    pv = sub.add_parser(
+        "plugin-version", description="Print the installed version of a plugin (default ecc@ecc) "
+                                      "from `CLI plugin list --json`; read-only. Exit 1 when it is not found.")
+    pv.add_argument("cli", choices=["claude", "codex"])
+    pv.add_argument("plugin", nargs="?", default="ecc@ecc")
     dr = sub.add_parser(
         "drift", description="Read-only report of version, ECC install, MCP launcher and launchd "
                              "plist drift. Prints warnings and exits 0.")
@@ -1897,6 +1903,13 @@ def main(argv=None):
         return spec_lint(a.spec, a.plan, a.test_plan, a.tests)
     if a.cmd == "render-plist":
         sys.stdout.write(render_plist(a.template, os.path.abspath(a.home), a.python, a.node_bin))
+        return 0
+    if a.cmd == "plugin-version":
+        found = _plugin_versions(a.cli) or {}
+        names = [n for n in found if n == a.plugin or n.split("@")[0] == a.plugin.split("@")[0]]
+        if not names:
+            return 1
+        print(found[names[0]])
         return 0
     if a.cmd == "drift":
         home = os.path.abspath(a.home)

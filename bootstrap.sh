@@ -230,6 +230,18 @@ s_ecc() {
         || owner "codex plugin add $ECC_PLUGIN (approve the trust prompt)"
     fi
   fi
+  # Warn (never fail) when an installed ECC differs from the pinned ECC_VERSION.
+  if [ $DRY -eq 0 ] && [ -n "${ECC_VERSION:-}" ] && have python3; then
+    for h in claude codex; do
+      have "$h" || continue
+      v=$(python3 "$HERE/lib/ecctools.py" plugin-version "$h" "$ECC_PLUGIN" 2>/dev/null) || continue
+      if [ "$v" != "$ECC_VERSION" ]; then
+        warn "$h has ECC $v; stack.conf pins ECC_VERSION=$ECC_VERSION (update the plugin or change the pin)"
+      else
+        ok "$h ECC $v matches the pin"
+      fi
+    done
+  fi
   say "   Gemini has no ECC plugin; it uses the repository skills (.agents/skills)."
 }
 

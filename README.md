@@ -122,6 +122,7 @@ A dry run previews actions but still reads configuration and probes local tools.
 | `ECC_RUNTIME_DIR` | `~/.local/share/openclaw-ecc-orchestrator/runtime`; detached runtime worktree |
 | `ECC_STATE_DIR` | `~/.local/state/openclaw-ecc-orchestrator`; logs, catalog and plugin state |
 | `OPENCLAW_OPS_APP_ID`, `OPENCLAW_OPS_INSTALLATION_ID` | `5509685`, `176165995`; the `openclaw-ops-assist` GitHub App used by `openclaw-gh-app-token` |
+| `ECC_VERSION` | `2.2.2`; the ECC plugin release this stack was validated on. The `ecc` step and `ecctools.py drift` warn, and never fail, when the Claude Code or Codex install reports a different version |
 | `KEYCHAIN_SECRETS` | Service names only, with the current user as account; values are entered locally |
 | `BACKUP_DIR` | `~/AgentPlatformBackups`; credential-bearing OpenClaw backups outside Git |
 
@@ -374,6 +375,7 @@ There is no coverage report. `tests/` holds `unittest` tests for the `ops` step,
 - `test_spec_lint_cmd.py`: `spec-lint` on consistent documents, a requirement with no plan row, orphans on both sides, comment-only ids and unreadable inputs.
 - `test_kit_defaults.py`: the kit's per-unit cost ceiling against the plan template default, the gemini standard model preference, and the risk to tier rule in the plan template.
 - `test_gh_command_plist.py`: the plist template has no account paths, keeps `QueueDirectories`, uses a 21600 second backstop, and `render-plist` fills every token, escapes XML and refuses unknown tokens.
+- `test_stack_pins.py`: `ECC_VERSION` and the CLI pins are exact versions, `plugin-version` reads a fake CLI, and the `ecc` step carries the mismatch warning.
 - `test_restore.py`: `restore --dry-run` writes nothing, with or without `--overwrite`.
 - `test_openclaw_restore.py`: `openclaw-restore` success, refused members, checksum checks, archives without an `openclaw` directory and staging cleanup.
 
