@@ -123,6 +123,7 @@ class DrainTest(unittest.TestCase):
         self.queue = os.path.join(self.root, "ops")
         self.deferred = os.path.join(self.root, "ops-deferred")
         self.rejected = os.path.join(self.root, "ops-rejected")
+        self.dead_letter = os.path.join(self.root, "ops-dead-letter")
         self.state_dir = os.path.join(t, "state")
         self.state = os.path.join(self.state_dir, "state.json")
         os.makedirs(self.queue)
@@ -276,7 +277,7 @@ class DrainTest(unittest.TestCase):
     def test_refuses_symlinked_side_directories(self):
         elsewhere = os.path.join(self.tmp.name, "elsewhere")
         os.makedirs(elsewhere)
-        for kind in ("deferred", "rejected"):
+        for kind in ("deferred", "rejected", "dead-letter"):
             with self.subTest(kind=kind):
                 side = os.path.join(self.root, f"ops-{kind}")
                 os.symlink(elsewhere, side)
@@ -1199,13 +1200,15 @@ class DrainTest(unittest.TestCase):
         self.assertIn("HTTP 502", self.output)
         self.assertEqual(self.listing(self.deferred), [os.path.basename(path)])
 
-    def test_twenty_fourth_attempt_is_rejected(self):
+    def test_twenty_fourth_attempt_goes_to_dead_letter(self):
         path = self.event(attempts=23)
         bad = self.event(attempts=-5)
         code, _ = self.run_drain(env={"FAKE_TOKEN_EXIT": "1"})
         self.assertEqual(code, 1)
-        self.assertEqual(self.listing(self.rejected), [os.path.basename(path)])
-        with open(os.path.join(self.rejected, os.path.basename(path))) as fh:
+        self.assertEqual(self.listing(self.queue), [])
+        self.assertEqual(self.listing(self.rejected), [])
+        self.assertEqual(self.listing(self.dead_letter), [os.path.basename(path)])
+        with open(os.path.join(self.dead_letter, os.path.basename(path))) as fh:
             self.assertEqual(json.load(fh)["attempts"], 24)
         with open(os.path.join(self.deferred, os.path.basename(bad))) as fh:
             self.assertEqual(json.load(fh)["attempts"], 1)
