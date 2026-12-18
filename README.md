@@ -371,6 +371,7 @@ There is no coverage report. `tests/` holds `unittest` tests for the `ops` step,
 - `test_kit_templates.py`: the spec, PRD and test plan templates, their `REQ-` and `AT-` ids, and the seeding of the `--spec`, `--prd` and `--test-plan` paths by `kit-new`.
 - `test_ecc_drift.py`: `drift` against fake CLIs, MCP configs and plists in temporary folders.
 - `test_spec_lint_cmd.py`: `spec-lint` on consistent documents, a requirement with no plan row, orphans on both sides, comment-only ids and unreadable inputs.
+- `test_kit_defaults.py`: the kit's per-unit cost ceiling against the plan template default, the gemini standard model preference, and the risk to tier rule in the plan template.
 - `test_restore.py`: `restore --dry-run` writes nothing, with or without `--overwrite`.
 - `test_openclaw_restore.py`: `openclaw-restore` success, refused members, checksum checks, archives without an `openclaw` directory and staging cleanup.
 
