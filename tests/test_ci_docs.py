@@ -24,6 +24,7 @@ CHECK_DESCRIPTIONS = {
     "secret-scan": r"scan .*maintained .*content",
     "plist-lint": r"lint .*launchd property lists",
     "plugin-tests": r"GitHub event router Node tests",
+    "shared-links": r"`link-consumer --check`.*shared skills catalog submodule",
     "diff-check": r"working tree diff for whitespace errors",
 }
 PINNED_ACTION = re.compile(
@@ -103,6 +104,7 @@ class CheckWorkflow(unittest.TestCase):
             "      - uses: actions/checkout",
             "        with:",
             "          persist-credentials: false",
+            "          submodules: true",
             "      - uses: actions/setup-python",
             "        with:",
             "          python-version: ${{ matrix.python-version }}",
@@ -156,7 +158,7 @@ class CIDocs(unittest.TestCase):
             "`.github/workflows/check.yml`", "`sh scripts/check.sh`",
             "Python 3.9", "Python 3.13", "Node 24", "`NODE_VERSION`",
             "`stack.conf`", "macOS", "`plutil`", "`/bin/bash`", "Bash 3.2",
-            "commit SHA",
+            "commit SHA", "`submodules: true`", "`shared-links`",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, self.document)
