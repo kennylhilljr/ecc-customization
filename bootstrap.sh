@@ -398,6 +398,10 @@ s_verify() {
   step "verify: doctor, certification, catalog and preflight per project"
   load_node
   [ $DRY -eq 1 ] && { say "   (dry run: nothing checked)"; return; }
+  # Read-only drift report; it never fails the step.
+  if have python3; then
+    python3 "$HERE/lib/ecctools.py" drift 2>&1 | sed 's/^/   /'
+  fi
   if [ -x "$ECC_RUNTIME_DIR/bin/recertify-weekly" ]; then
     "$ECC_RUNTIME_DIR/bin/recertify-weekly" check | sed 's/^/   /'
     cert="$ECC_RUNTIME_DIR/.orchestration/runtime/cert-latest.json"

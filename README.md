@@ -306,6 +306,14 @@ ecc status --run-id my-project-m0a
 
 These commands are documented by the checked-in [operator skill](skills/ecc-operator/SKILL.md) and [run-guide template](kit/.orchestration/RUN-GUIDE.md); their implementation is external. `bin/ecc` searches upward for `.orchestration/ecc.json`, or accepts `--project DIR`, prepends nvm's default Node when resolvable, and on macOS delegates through the orchestrator's Keychain wrapper. It does not itself implement orchestration or credential loading. `ecc --help` (or `-h`) on its own prints the wrapper's usage and exits 0 without a project, Node or Keychain access, so command-presence checks succeed anywhere; `ecc <command> --help` still reaches the orchestrator.
 
+### Report drift
+
+```sh
+python3 lib/ecctools.py drift
+```
+
+`drift` is read-only and always exits 0; findings print as `warning:` lines and a final count. It compares the pins in `stack.conf` (`CLAUDE_CODE_PKG`, `CODEX_PKG`, `GEMINI_PKG`, `OPENCLAW_PKG`) with the versions the installed CLIs report, checks that the Claude Code and Codex ECC installs match `ECC_VERSION` and each other, scans the MCP configs (`~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`, or each `--mcp-config FILE`) for `npx`, `bunx`, `uvx`, `pnpm dlx` and `npm exec` servers that use `@latest` or no version, and compares installed plists in `~/Library/LaunchAgents` (or `--launchd-dir`) with `machine/launchd/` and the orchestrator runtime's launchd templates. The only commands it runs are `<cli> --version` and `<cli> plugin list --json`. It prints server names and file paths, never environment values. `bootstrap.sh` runs it in the `verify` step.
+
 ### Capture and restore selected settings
 
 Run only on the machine whose settings you intend to capture, then review the changes before committing:
