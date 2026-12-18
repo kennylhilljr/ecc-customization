@@ -6,6 +6,8 @@
 # `X | None` in annotations, which fail at import on Python 3.9 without
 # `from __future__ import annotations`.
 target-version = "py39"
+# The shared skills catalog submodule is linted in its own repository.
+extend-exclude = [".agents/skills/shared"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "FA"]

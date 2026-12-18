@@ -43,7 +43,8 @@ flowchart LR
 | [tests/](tests/) | `unittest` tests for the `ops` step, the settings merge, the token command, the command drain, the secret scan and scrubbing, the kit commands, `restore --dry-run` and `openclaw-restore`, plus the `run_temp_matrix.py` runner |
 | [lib/ecctools.py](lib/ecctools.py) | Python helpers for templates, snapshots, restores, plugin registration and secret scanning |
 | [kit/](kit/) | Agent instructions, build/review skills, lessons ledger and orchestration templates |
-| [skills/](skills/README.md) | Shared ECC operation and EARS notation skills |
+| [skills/](skills/README.md) | User-level skills not in the shared catalog (none today) |
+| `.agents/skills/shared` | The shared skills catalog ([kennylhilljr/skills-catalog](https://github.com/kennylhilljr/skills-catalog)) as a submodule pinned to a release tag, including the ECC operation and EARS notation skills that used to live in `skills/`; `.claude/skills/<name>` links each shared skill for Claude Code ([docs/ci.md](docs/ci.md#shared-skills)) |
 | [machine/](machine/README.md) | Snapshot destination (no captured manifest yet), plus the hand-maintained `machine/ops/` settings |
 | [.githooks/pre-commit](.githooks/pre-commit) | Scans staged file contents for secret-shaped strings |
 | [docs/REDEPLOY.md](docs/REDEPLOY.md) | Migration procedure, owner tasks and recovery notes |
@@ -292,7 +293,7 @@ The settings file `.orchestration/plan-json.json` is found by searching upward f
 
 ### Operate an ECC project
 
-Use the [plan approval runbook](skills/ecc-operator/SKILL.md#approve-plan) to record an owner's approval, regenerate and check plan artifacts, commit on the plan branch, and optionally fast-forward the target when the owner authorizes merging. It prints the next ECC commands without dispatching work.
+Use the [plan approval runbook](.agents/skills/shared/skills/ecc-operator/SKILL.md#approve-plan) to record an owner's approval, regenerate and check plan artifacts, commit on the plan branch, and optionally fast-forward the target when the owner authorizes merging. It prints the next ECC commands without dispatching work.
 
 After the external runtime and project configuration are ready, open a new terminal for the installed PATH entry, then run from the project directory:
 
@@ -304,7 +305,7 @@ ecc drive --run-id my-project-m0a
 ecc status --run-id my-project-m0a
 ```
 
-These commands are documented by the checked-in [operator skill](skills/ecc-operator/SKILL.md) and [run-guide template](kit/.orchestration/RUN-GUIDE.md); their implementation is external. `bin/ecc` searches upward for `.orchestration/ecc.json`, or accepts `--project DIR`, prepends nvm's default Node when resolvable, and on macOS delegates through the orchestrator's Keychain wrapper. It does not itself implement orchestration or credential loading. `ecc --help` (or `-h`) on its own prints the wrapper's usage and exits 0 without a project, Node or Keychain access, so command-presence checks succeed anywhere; `ecc <command> --help` still reaches the orchestrator.
+These commands are documented by the [operator skill](.agents/skills/shared/skills/ecc-operator/SKILL.md) from the shared catalog and [run-guide template](kit/.orchestration/RUN-GUIDE.md); their implementation is external. `bin/ecc` searches upward for `.orchestration/ecc.json`, or accepts `--project DIR`, prepends nvm's default Node when resolvable, and on macOS delegates through the orchestrator's Keychain wrapper. It does not itself implement orchestration or credential loading. `ecc --help` (or `-h`) on its own prints the wrapper's usage and exits 0 without a project, Node or Keychain access, so command-presence checks succeed anywhere; `ecc <command> --help` still reaches the orchestrator.
 
 ### Capture and restore selected settings
 
@@ -369,9 +370,10 @@ sh scripts/check.sh
 - `secret-scan`: scan the maintained repository content.
 - `plist-lint`: lint the launchd property lists.
 - `plugin-tests`: run the GitHub event router Node tests.
+- `shared-links`: run `link-consumer --check` from the shared skills catalog submodule.
 - `diff-check`: check the working tree diff for whitespace errors.
 
-The runner creates temporary storage from the explicit `/tmp/ecc-check.XXXXXX` template instead of trusting an inherited `TMPDIR`. It disables Python bytecode writes, places the npm cache inside that storage, and removes the storage on normal exit or a catchable termination signal. Every check gets a status line even after an earlier failure. The final exit is 1 when any check failed and 0 otherwise. `plist-lint` prints `SKIP` with an explanation only when `plutil` is absent; an installed `plutil` that returns nonzero produces `FAIL`. `ruff-lint` needs `ruff` on `PATH` (the `brew` step installs it) and fails without it. `pyproject.toml` (lint settings only, `target-version = "py39"`) makes it report annotations such as `X | None` that need `from __future__ import annotations` on Python 3.9. Missing scripts and failed prerequisites are not skipped.
+The runner creates temporary storage from the explicit `/tmp/ecc-check.XXXXXX` template instead of trusting an inherited `TMPDIR`. It disables Python bytecode writes, places the npm cache inside that storage, and removes the storage on normal exit or a catchable termination signal. Every check gets a status line even after an earlier failure. The final exit is 1 when any check failed and 0 otherwise. `plist-lint` prints `SKIP` with an explanation only when `plutil` is absent; an installed `plutil` that returns nonzero produces `FAIL`. `ruff-lint` needs `ruff` on `PATH` (the `brew` step installs it) and fails without it. `pyproject.toml` (lint settings only, `target-version = "py39"`) makes it report annotations such as `X | None` that need `from __future__ import annotations` on Python 3.9. Missing scripts and failed prerequisites are not skipped. `shared-links` needs the shared skills catalog submodule checked out (`git clone --recurse-submodules --shallow-submodules`, or `git submodule update --init --depth 1` in an existing clone) and fails with `shared skills missing` without it.
 
 To check that the suite does not depend on the temporary folder location, run it under a disposable `HOME` with `TMPDIR=/tmp` and with `TMPDIR` set to that home's nested `.openclaw/tmp`. Run it with the system Python too, which checks Python 3.9 compatibility on macOS:
 
@@ -419,7 +421,7 @@ After a Write, Edit or MultiEdit, `check_edit.py post-edit` runs only the checks
 
 Keep changes focused and explain which source behavior each documentation claim describes. Run the smoke checks above, review the diff for credentials and private paths, and include results and platform limitations in your pull request. For helper behavior changes, add meaningful tests with fake inputs and temporary state; do not use a real machine snapshot as a fixture.
 
-Port reusable project practices into `kit/` after comparing with `ecc-kit diff`; preserve project-specific customizations. Shared skills need a `SKILL.md` and belong under `skills/`; destination-project skills belong in that project's `.agents/skills/`. Keep stack changes in `stack.conf`, and distinguish exact versions from floating dependencies.
+Port reusable project practices into `kit/` after comparing with `ecc-kit diff`; preserve project-specific customizations. Skills shared across repositories belong in the skills catalog (`kennylhilljr/skills-catalog`), which reaches this repository through the `.agents/skills/shared` submodule; never edit the submodule or the `.claude/skills/<name>` links by hand. Other user-level skills need a `SKILL.md` and belong under `skills/`; destination-project skills belong in that project's `.agents/skills/`. Keep stack changes in `stack.conf`, and distinguish exact versions from floating dependencies.
 
 ## License
 

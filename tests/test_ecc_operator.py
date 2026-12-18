@@ -6,7 +6,9 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills/ecc-operator/SKILL.md"
+# The operator skill is delivered by the shared skills catalog submodule
+# (skills-catalog BMP-7); these checks run against the pinned copy.
+SKILL = ROOT / ".agents/skills/shared/skills/ecc-operator/SKILL.md"
 
 
 def section(text, heading):
@@ -231,8 +233,8 @@ class EccOperatorDocumentationTests(unittest.TestCase):
                 if line.startswith("| `ecc-operator` |")]
         self.assertEqual(len(rows), 1)
         for parent, text, expected in (
-            (ROOT, operate, "skills/ecc-operator/SKILL.md#approve-plan"),
-            (ROOT / "skills", rows[0], "ecc-operator/SKILL.md#approve-plan"),
+            (ROOT, operate, ".agents/skills/shared/skills/ecc-operator/SKILL.md#approve-plan"),
+            (ROOT / "skills", rows[0], "../.agents/skills/shared/skills/ecc-operator/SKILL.md#approve-plan"),
         ):
             with self.subTest(link=expected):
                 links = re.findall(r"\[[^\]]+\]\(([^)]+)\)", text)
