@@ -12,6 +12,10 @@ and a secret scan. Standard library only; Python 3.9 or newer.
     ecctools.py openclaw-restore --archive PATH --dest DIR
     ecctools.py openclaw-plugin --plugin-dir DIR --state-dir DIR
     ecctools.py scan PATH...
+    ecctools.py spec-lint --plan FILE... [--spec FILE] [--test-plan FILE] [--tests DIR]
+    ecctools.py render-plist [--template FILE] [--home DIR] [--python PATH] [--node-bin DIR]
+    ecctools.py plugin-version CLI [PLUGIN]
+    ecctools.py drift [--stack FILE] [--home DIR] [--launchd-dir DIR] [--mcp-config FILE]...
     ecctools.py merge-settings --source FILE --target FILE [--home DIR]
                                [--github-dir DIR] [--dry-run]
 
@@ -776,6 +780,28 @@ def _stack_value(name, default):
     return default
 
 
+DOC_SEEDS = [("SPEC", "SPEC-TEMPLATE.md"), ("PRD", "PRD-TEMPLATE.md"),
+             ("TEST_PLAN", "TEST-PLAN-TEMPLATE.md")]
+
+
+def _seed_docs(repo, vars_):
+    """Start the files that {{SPEC}}, {{PRD}} and {{TEST_PLAN}} point at from
+    the kit templates, so the paths in team.json and AGENTS.md resolve. A file
+    that already exists is never touched, and a path outside the project is
+    skipped."""
+    for var, template in DOC_SEEDS:
+        rel = vars_[var]
+        dest = os.path.normpath(os.path.join(repo, rel))
+        if os.path.isabs(rel) or not dest.startswith(repo + os.sep):
+            print(f"  skipped  {rel} ({var} is outside the project)")
+            continue
+        if os.path.exists(dest):
+            print(f"  kept     {rel} (exists)")
+            continue
+        _write(dest, _render(os.path.join(KIT, "docs", template), vars_))
+        print(f"  seeded   {rel} (from docs/{template})")
+
+
 def kit_new(repo, a):
     repo = os.path.abspath(os.path.expanduser(repo))
     if not os.path.isdir(repo):
@@ -803,6 +829,7 @@ def kit_new(repo, a):
             continue
         _write(dest, text)
         print(f"  wrote    {rel}")
+    _seed_docs(repo, vars_)
     link = os.path.join(repo, ".claude", "skills")
     if not os.path.lexists(link):
         os.makedirs(os.path.dirname(link), exist_ok=True)
@@ -1350,6 +1377,425 @@ def kit_plan_json(plan, out, milestone=None, check=False):
     return 0
 
 
+# ------------------------------------------------------------------ drift
+# `drift` only reads. The one thing it runs is `--version` and `plugin list`
+# on the installed CLIs, which do not change state. It prints warnings and
+# exits 0 whatever it finds; it never prints an environment value.
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-]+)?")
+PIN_CLIS = [("CLAUDE_CODE_PKG", "claude"), ("CODEX_PKG", "codex"),
+            ("GEMINI_PKG", "gemini"), ("OPENCLAW_PKG", "openclaw")]
+LAUNCHER_COMMANDS = {"npx": 1, "bunx": 1, "uvx": 1, "pnpm": 2, "npm": 2}
+PLIST_KEYS = ["Label", "ProgramArguments", "QueueDirectories", "StartInterval",
+              "StartCalendarInterval", "ThrottleInterval", "RunAtLoad"]
+
+
+def read_stack(path, home):
+    """KEY="value" lines of stack.conf as a dict; $HOME is expanded."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                m = re.match(r'^([A-Z][A-Z0-9_]*)="(.*)"\s*$', line.strip())
+                if m:
+                    out[m.group(1)] = m.group(2).replace("$HOME", home)
+    except OSError:
+        pass
+    return out
+
+
+def _pin_version(pin):
+    """'@scope/pkg@1.2.3' or 'pkg@1.2.3' -> '1.2.3'; '' when unpinned."""
+    name, sep, version = pin.rpartition("@")
+    return version if sep and name else ""
+
+
+def _cli_version(name):
+    if not shutil.which(name):
+        return None
+    code, out, err = _run([name, "--version"], timeout=20)
+    if code != 0:
+        return ""
+    m = VERSION_RE.search(out + err)
+    return m.group(0) if m else ""
+
+
+def _plugin_versions(cli):
+    """{plugin id: version} from `<cli> plugin list --json`, or None."""
+    if not shutil.which(cli):
+        return None
+    code, out, _ = _run([cli, "plugin", "list", "--json"], timeout=30)
+    if code != 0:
+        return None
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return {}
+    found = {}
+
+    def walk(node):
+        if isinstance(node, dict):
+            ident = node.get("id") or node.get("name")
+            version = node.get("version")
+            if isinstance(ident, str) and isinstance(version, str):
+                found[ident] = version
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(data)
+    return found
+
+
+def _launcher_issue(command, args):
+    """Why a command and args start an unpinned package, or ''."""
+    base = os.path.basename(command or "")
+    skip = LAUNCHER_COMMANDS.get(base)
+    if skip is None or not isinstance(args, list):
+        return ""
+    words = [str(a) for a in args]
+    if base == "pnpm" and words[:1] != ["dlx"]:
+        return ""
+    if base == "npm" and words[:1] not in (["exec"], ["x"]):
+        return ""
+    if base in ("pnpm", "npm"):
+        words = words[1:]
+    pkg = next((w for w in words if not w.startswith("-")), "")
+    if not pkg:
+        return ""
+    if base == "uvx":
+        pinned = "==" in pkg or re.search(r"@\d", pkg)
+        latest = pkg.endswith("@latest")
+    else:
+        pinned = _pin_version(pkg) not in ("", "latest")
+        latest = pkg.endswith("@latest")
+    if latest:
+        return f"{pkg.split('@latest')[0]} uses @latest"
+    return "" if pinned else f"{pkg} has no version"
+
+
+def _json_servers(node, out):
+    if isinstance(node, dict):
+        for key in ("mcpServers", "mcp_servers"):
+            servers = node.get(key)
+            if isinstance(servers, dict):
+                for name, cfg in servers.items():
+                    if isinstance(cfg, dict):
+                        out.append((name, cfg.get("command"), cfg.get("args")))
+        for v in node.values():
+            _json_servers(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _json_servers(v, out)
+
+
+def _toml_servers(text):
+    """(name, command, args) for each [mcp_servers.NAME] table, by line scan."""
+    out, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        m = re.match(r"^\[mcp_servers\.(?:\"([^\"]+)\"|([^.\]\s]+))\]$", line)
+        if m:
+            cur = [m.group(1) or m.group(2), None, None]
+            out.append(cur)
+            continue
+        if line.startswith("["):
+            cur = None
+            continue
+        if cur is None:
+            continue
+        m = re.match(r'^command\s*=\s*"([^"]*)"', line)
+        if m:
+            cur[1] = m.group(1)
+        m = re.match(r"^args\s*=\s*\[(.*)\]", line)
+        if m:
+            cur[2] = re.findall(r'"([^"]*)"', m.group(1))
+    return [tuple(c) for c in out]
+
+
+def _mcp_findings(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    if path.endswith(".toml"):
+        servers = _toml_servers(text)
+    else:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return None
+        servers = []
+        _json_servers(data, servers)
+    found = []
+    for name, command, args in servers:
+        why = _launcher_issue(command, args)
+        if why:
+            found.append((name, why))
+    return sorted(set(found))
+
+
+def _plist_template_text(text, subs):
+    for k, v in subs.items():
+        text = text.replace(k, v)
+    return text
+
+
+def _plist_pairs(stack, home, launch_dir, root):
+    """[(template path, installed path, substitutions)]"""
+    import glob
+    subs = {"__HOME__": home, "__USER__": os.path.basename(home),
+            "__GITHUB_DIR__": stack.get("GITHUB_DIR", os.path.join(home, "Documents", "GitHub")),
+            "__ECC_CUSTOMIZATION__": root}
+    pairs = []
+    for t in sorted(glob.glob(os.path.join(root, "machine", "launchd", "*.plist"))):
+        label = os.path.basename(t)[:-len(".plist")]
+        pairs.append((t, os.path.join(launch_dir, label + ".plist"), subs))
+    runtime = stack.get("ECC_RUNTIME_DIR")
+    if runtime:
+        rsubs = dict(subs, __REPO__=runtime)
+        for t in sorted(glob.glob(os.path.join(runtime, "integrations", "launchd", "*.plist.template"))):
+            job = os.path.basename(t)[:-len(".plist.template")]
+            label = f"local.openclaw-ecc-orchestrator.{job}"
+            pairs.append((t, os.path.join(launch_dir, label + ".plist"), rsubs))
+    return pairs
+
+
+def _plist_value_matches(want, have):
+    """Equal, where a template string that still holds an unfilled __NAME__
+    token (the Python or Node path, known only at install time) matches any text."""
+    if isinstance(want, str) and isinstance(have, str) and re.search(r"__[A-Z_]+__", want):
+        pattern = "".join(".+" if part.startswith("__") and part.endswith("__") and len(part) > 4
+                          else re.escape(part) for part in re.split(r"(__[A-Z_]+__)", want))
+        return re.fullmatch(pattern, have) is not None
+    if isinstance(want, list) and isinstance(have, list):
+        return len(want) == len(have) and all(_plist_value_matches(w, h) for w, h in zip(want, have))
+    return want == have
+
+
+def _plist_diff(template, installed, subs):
+    import plistlib
+    try:
+        with open(template, encoding="utf-8") as fh:
+            want = plistlib.loads(_plist_template_text(fh.read(), subs).encode("utf-8"))
+        with open(installed, "rb") as fh:
+            have = plistlib.load(fh)
+    except (OSError, ValueError, plistlib.InvalidFileException) as exc:
+        return [f"unreadable ({type(exc).__name__})"]
+    return [k for k in PLIST_KEYS if not _plist_value_matches(want.get(k), have.get(k))]
+
+
+def drift(stack_path, home, launch_dir, mcp_paths, out=None):
+    """Print drift findings. Returns 0 always: this is a report, not a gate."""
+    out = out or sys.stdout
+    warnings = []
+
+    def warn(msg):
+        warnings.append(msg)
+        print(f"warning: {msg}", file=out)
+
+    def ok(msg):
+        print(f"ok: {msg}", file=out)
+
+    stack = read_stack(stack_path, home)
+    if not stack:
+        warn(f"cannot read pins from {stack_path}")
+    for key, cli in PIN_CLIS:
+        pin = stack.get(key, "")
+        want = _pin_version(pin)
+        if not want:
+            warn(f"{key} is not pinned to a version in stack.conf")
+            continue
+        have = _cli_version(cli)
+        if have is None:
+            warn(f"{cli} is not installed (stack.conf pins {want})")
+        elif not have:
+            warn(f"{cli} did not report a version (stack.conf pins {want})")
+        elif have != want:
+            warn(f"{cli} is {have}; stack.conf pins {want}")
+        else:
+            ok(f"{cli} {have} matches the pin")
+    ecc_want = stack.get("ECC_VERSION", "")
+    plugin = stack.get("ECC_PLUGIN", "ecc@ecc")
+    seen = {}
+    for cli in ("claude", "codex"):
+        plugins = _plugin_versions(cli)
+        if plugins is None:
+            warn(f"cannot list {cli} plugins (not installed or the command failed)")
+            continue
+        names = [n for n in plugins if n == plugin or n.split("@")[0] == plugin.split("@")[0]]
+        if not names:
+            warn(f"{cli} has no {plugin} install")
+            continue
+        seen[cli] = plugins[names[0]]
+        if ecc_want and seen[cli] != ecc_want:
+            warn(f"{cli} has ECC {seen[cli]}; stack.conf ECC_VERSION is {ecc_want}")
+        else:
+            ok(f"{cli} has ECC {seen[cli]}")
+    if len(set(seen.values())) > 1:
+        warn("the Claude Code and Codex ECC installs differ: " +
+             ", ".join(f"{k} {v}" for k, v in sorted(seen.items())))
+    if not ecc_want:
+        warn("ECC_VERSION is not set in stack.conf")
+    for path in mcp_paths:
+        found = _mcp_findings(path)
+        if found is None:
+            continue
+        for name, why in found:
+            warn(f"MCP server {name} in {path}: {why}")
+        if not found:
+            ok(f"MCP launchers in {path} are pinned")
+    root = ROOT
+    for tmpl, inst, subs in _plist_pairs(stack, home, launch_dir, root):
+        label = os.path.basename(inst)
+        if not os.path.isfile(inst):
+            print(f"note: {label} is not installed in {launch_dir}", file=out)
+            continue
+        diffs = _plist_diff(tmpl, inst, subs)
+        if diffs:
+            warn(f"{label} differs from {os.path.relpath(tmpl, root) if tmpl.startswith(root) else tmpl}: "
+                 + ", ".join(diffs))
+        else:
+            ok(f"{label} matches its template")
+    print(f"drift: {len(warnings)} warning(s)", file=out)
+    return 0
+
+
+# ------------------------------------------------------------------ spec-lint
+SPEC_REQ = re.compile(r"\bREQ-(?:[A-Z][A-Z0-9]*-)?\d+\b")
+SPEC_AT = re.compile(r"\bAT-(?:[A-Z][A-Z0-9]*-)?\d+\b")
+
+
+def _read_lines(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SystemExit(f"spec-lint: cannot read {path}: {type(exc).__name__}")
+
+
+def _spec_requirements(path):
+    """{REQ id: line} for each requirement heading ('### REQ-001 Title')."""
+    out = {}
+    for n, line in enumerate(_read_lines(path), 1):
+        m = re.match(r"^#{1,6}\s+(" + SPEC_REQ.pattern + r")\b", line)
+        if m:
+            out.setdefault(m.group(1), n)
+    return out
+
+
+def _table_column_ids(path, header_re, id_re, first_column_only=False):
+    """{id: line} for ids in the column whose header matches header_re, in
+    every Markdown table of the file. With first_column_only, only ids in a
+    row's first cell count."""
+    out, col = {}, None
+    for n, line in enumerate(_read_lines(path), 1):
+        if not line.lstrip().startswith("|"):
+            col = None
+            continue
+        cells = split_table_row(line)
+        if col is None:
+            hit = [i for i, c in enumerate(cells) if re.fullmatch(header_re, c.strip("` *"), re.I)]
+            col = hit[0] if hit else -1
+            continue
+        if col < 0 or set("".join(cells)) <= set("-: "):
+            continue
+        cell = cells[0] if first_column_only else (cells[col] if col < len(cells) else "")
+        for m in id_re.findall(cell):
+            out.setdefault(m, n)
+    return out
+
+
+def _docstring_ids(tests_dir):
+    """{AT id: 'path:line'} from module, class and function docstrings."""
+    import ast
+    out = {}
+    for d, dirs, files in os.walk(tests_dir):
+        dirs[:] = sorted(x for x in dirs if x not in (".git", "__pycache__", "node_modules"))
+        for f in sorted(files):
+            if not f.endswith(".py"):
+                continue
+            path = os.path.join(d, f)
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read(), path)
+            except (OSError, SyntaxError, ValueError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    doc = ast.get_docstring(node, clean=False)
+                    if not doc:
+                        continue
+                    line = getattr(node, "lineno", 1)
+                    # an id counts when a docstring line starts with it
+                    for text in doc.splitlines():
+                        m = SPEC_AT.match(text.strip())
+                        if m:
+                            out.setdefault(m.group(0), f"{path}:{line}")
+    return out
+
+
+def spec_lint(spec, plans, test_plan, tests_dir, out=None):
+    """Requirement to test traceability. Returns 1 when anything is found."""
+    out = out or sys.stdout
+    findings = []
+    reqs = _spec_requirements(spec)
+    if not reqs:
+        findings.append((spec, 1, "no requirement headings (### REQ-...) found"))
+    plan_ids = {}
+    for plan in plans:
+        for rid, n in _table_column_ids(plan, r"criteria", SPEC_REQ).items():
+            plan_ids.setdefault(rid, (plan, n))
+    for rid, n in sorted(reqs.items(), key=lambda x: x[1]):
+        if rid not in plan_ids:
+            findings.append((spec, n, f"{rid} is in no plan Criteria cell"))
+    for rid, (plan, n) in sorted(plan_ids.items()):
+        if rid not in reqs:
+            findings.append((plan, n, f"{rid} in a plan Criteria cell is not defined in the spec (orphan)"))
+    ats = _table_column_ids(test_plan, r"id", SPEC_AT, first_column_only=True)
+    if not ats:
+        findings.append((test_plan, 1, "no AT ids found in the first column of a test plan table"))
+    tests = _docstring_ids(tests_dir)
+    for aid, n in sorted(ats.items(), key=lambda x: x[1]):
+        if aid not in tests:
+            findings.append((test_plan, n, f"{aid} appears in no test docstring"))
+    for aid, where in sorted(tests.items()):
+        if aid not in ats:
+            path, _, line = where.rpartition(":")
+            findings.append((path, int(line), f"{aid} in a test docstring is not in the test plan (orphan)"))
+    for path, n, msg in findings:
+        print(f"{path}:{n}: {msg}", file=out)
+    print(f"spec-lint: {len(findings)} finding(s)", file=out)
+    return 1 if findings else 0
+
+
+# ------------------------------------------------------------------ plist
+GH_COMMAND_PLIST = os.path.join(ROOT, "machine", "launchd", "com.kennylhilljr.openclaw-gh-command.plist")
+
+
+def render_plist(template, home, python, node_bin, out=None):
+    """Fill the __NAME__ tokens of a launchd plist template. Returns the text,
+    or raises SystemExit naming what is missing. Nothing is installed or loaded."""
+    from xml.sax.saxutils import escape
+    import plistlib
+    with open(template, encoding="utf-8") as fh:
+        text = fh.read()
+    python = python or shutil.which("python3") or sys.executable
+    node_bin = node_bin or (os.path.dirname(shutil.which("node") or "") or None)
+    if not node_bin:
+        raise SystemExit("render-plist: node is not on PATH; pass --node-bin DIR")
+    subs = {"__HOME__": home, "__ECC_CUSTOMIZATION__": ROOT, "__PYTHON__": python,
+            "__PYTHON_BIN__": os.path.dirname(python), "__NODE_BIN__": node_bin}
+    for k, v in subs.items():
+        text = text.replace(k, escape(v))
+    left = sorted(set(re.findall(r"__[A-Z_]+__", text)))
+    if left:
+        raise SystemExit(f"render-plist: unfilled tokens in {template}: {', '.join(left)}")
+    plistlib.loads(text.encode("utf-8"))   # must parse as a property list
+    return text
+
+
 # ------------------------------------------------------------------ main
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ecctools")
@@ -1395,6 +1841,35 @@ def main(argv=None):
     op.add_argument("--state-dir", required=True)
     sc = sub.add_parser("scan")
     sc.add_argument("paths", nargs="+")
+    sl = sub.add_parser(
+        "spec-lint", description="Check that every requirement id in the spec is cited in a plan "
+                                 "Criteria cell and every acceptance test id in the test plan is "
+                                 "in a test docstring; list orphans. Exits 1 on findings.")
+    sl.add_argument("--spec", default="docs/spec/SPEC-v1.md")
+    sl.add_argument("--plan", action="append", required=True, help="a milestone plan (Markdown); repeatable")
+    sl.add_argument("--test-plan", default="docs/test-plan/TEST-PLAN-v1.md")
+    sl.add_argument("--tests", default="tests", help="folder of Python tests to scan for docstring ids")
+    rp = sub.add_parser(
+        "render-plist", description="Print a launchd plist template with its __NAME__ tokens filled in. "
+                                    "Writes nothing and never calls launchctl.")
+    rp.add_argument("--template", default=GH_COMMAND_PLIST)
+    rp.add_argument("--home", default=os.path.expanduser("~"))
+    rp.add_argument("--python", help="default: python3 on PATH")
+    rp.add_argument("--node-bin", help="folder holding node (default: where node is on PATH)")
+    pv = sub.add_parser(
+        "plugin-version", description="Print the installed version of a plugin (default ecc@ecc) "
+                                      "from `CLI plugin list --json`; read-only. Exit 1 when it is not found.")
+    pv.add_argument("cli", choices=["claude", "codex"])
+    pv.add_argument("plugin", nargs="?", default="ecc@ecc")
+    dr = sub.add_parser(
+        "drift", description="Read-only report of version, ECC install, MCP launcher and launchd "
+                             "plist drift. Prints warnings and exits 0.")
+    dr.add_argument("--stack", default=os.path.join(ROOT, "stack.conf"))
+    dr.add_argument("--home", default=os.path.expanduser("~"))
+    dr.add_argument("--launchd-dir", help="default: HOME/Library/LaunchAgents")
+    dr.add_argument("--mcp-config", action="append",
+                    help="an MCP config to scan (JSON or TOML); repeatable. Default: the "
+                         "Claude Code, Codex and Gemini user configs under HOME")
     ms = sub.add_parser("merge-settings")
     ms.add_argument("--source", required=True)
     ms.add_argument("--target", required=True)
@@ -1424,6 +1899,25 @@ def main(argv=None):
         for path, n, kind in hits:
             print(f"{path}:{n}: looks like a {kind}")
         return 1 if hits else 0
+    if a.cmd == "spec-lint":
+        return spec_lint(a.spec, a.plan, a.test_plan, a.tests)
+    if a.cmd == "render-plist":
+        sys.stdout.write(render_plist(a.template, os.path.abspath(a.home), a.python, a.node_bin))
+        return 0
+    if a.cmd == "plugin-version":
+        found = _plugin_versions(a.cli) or {}
+        names = [n for n in found if n == a.plugin or n.split("@")[0] == a.plugin.split("@")[0]]
+        if not names:
+            return 1
+        print(found[names[0]])
+        return 0
+    if a.cmd == "drift":
+        home = os.path.abspath(a.home)
+        mcp = a.mcp_config or [os.path.join(home, ".claude.json"),
+                               os.path.join(home, ".codex", "config.toml"),
+                               os.path.join(home, ".gemini", "settings.json")]
+        return drift(os.path.abspath(a.stack), home,
+                     os.path.abspath(a.launchd_dir or os.path.join(home, "Library", "LaunchAgents")), mcp)
     if a.cmd == "merge-settings":
         home = os.path.abspath(a.home)
         github_dir = os.path.abspath(a.github_dir or os.path.join(home, "Documents", "GitHub"))

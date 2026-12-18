@@ -40,9 +40,14 @@ local Gateway answers. If it does not, no pending entry is written, the agent
 is not started, and the event is deferred.
 
 --dry-run logs what a run would do without starting the agent and without
-creating or changing any drain file (queue, deferred, rejected, failed-request,
+creating or changing any drain file (queue, deferred, rejected, dead-letter, failed-request,
 state or drain.lock); it does not take the lock, so it also previews while a
 real run holds it. It still calls the token command and the GitHub API.
+
+An event that fails MAX_ATTEMPTS times is moved, with its attempts count, to
+ops-dead-letter next to the queue. Nothing reads that folder again, so a
+command that can never succeed stops costing runs; inspect it by hand.
+ops-rejected holds files that were never valid events.
 
 Exit codes: 0 when every event was handled (or there was nothing to do, or
 another run holds the lock), 1 when an event was deferred or given up on, 2
@@ -86,7 +91,7 @@ AFTER_RECEIVED = timedelta(minutes=2)   # and up to this long after it (clock sk
 FAILED_REQUEST = re.compile(r"^ops-failed-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$")
 FAILED_JOURNAL = "ops-failed.jsonl"     # the older router's shared journal, still replayed
 REPLAYING = re.compile(r"^\.ops-failed\.replaying-[A-Za-z0-9_-]+\.jsonl$")
-MAX_ATTEMPTS = 24            # deferrals before an event file is given up on and rejected
+MAX_ATTEMPTS = 24            # deferrals before an event file is given up on and moved to ops-dead-letter
 QUEUE_SETTLE = 30            # seconds an unparsable file is left alone in case it is still being written
 CLOCK_SKEW = 300             # an mtime up to this far in the future still counts as just written
 REQUEUE_AFTER = 3600         # deferred files older than this go back into the queue
@@ -125,7 +130,7 @@ def state_dir():
 # ---------------------------------------------------------------- queue safety
 
 def sibling(qdir, kind):
-    """<parent>/ops-deferred or ops-rejected, outside the queue so launchd does not see them."""
+    """<parent>/ops-deferred, ops-rejected or ops-dead-letter, outside the queue so launchd does not see them."""
     return qdir.parent / f"{qdir.name}-{kind}"
 
 
@@ -144,7 +149,7 @@ def checked_queue_dir(qdir):
     if real != Path(os.path.realpath(default_queue())) and not marked:
         return None, (f"{qdir} is not {default_queue()} and its parent has no {QUEUE_MARKER} file, "
                       f"so it does not look like a GitHub event queue")
-    for kind in ("deferred", "rejected"):
+    for kind in ("deferred", "rejected", "dead-letter"):
         side = sibling(real, kind)
         try:
             mode = os.lstat(side).st_mode
@@ -859,6 +864,7 @@ def lock(sdir):
 
 def drain(qdir, dry_run, gh, run, now):
     rejected, deferred = sibling(qdir, "rejected"), sibling(qdir, "deferred")
+    dead_letter = sibling(qdir, "dead-letter")
     failed = False
 
     def act(verb, path, why, fn):
@@ -881,8 +887,8 @@ def drain(qdir, dry_run, gh, run, now):
             attempts = 0
         ev = dict(ev, attempts=attempts + 1)
         if ev["attempts"] >= MAX_ATTEMPTS:
-            act(f"move to {rejected}", path, f"{why}; giving up after {ev['attempts']} attempts",
-                lambda: move_into(path, rejected, ev))
+            act(f"move to {dead_letter}", path, f"{why}; giving up after {ev['attempts']} attempts",
+                lambda: move_into(path, dead_letter, ev))
         else:
             act(f"move to {deferred}", path, f"{why}; attempt {ev['attempts']}",
                 lambda: move_into(path, deferred, ev))

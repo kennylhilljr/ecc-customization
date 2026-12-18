@@ -123,6 +123,7 @@ A dry run previews actions but still reads configuration and probes local tools.
 | `ECC_RUNTIME_DIR` | `~/.local/share/openclaw-ecc-orchestrator/runtime`; detached runtime worktree |
 | `ECC_STATE_DIR` | `~/.local/state/openclaw-ecc-orchestrator`; logs, catalog and plugin state |
 | `OPENCLAW_OPS_APP_ID`, `OPENCLAW_OPS_INSTALLATION_ID` | `5509685`, `176165995`; the `openclaw-ops-assist` GitHub App used by `openclaw-gh-app-token` |
+| `ECC_VERSION` | `2.2.2`; the ECC plugin release this stack was validated on. The `ecc` step and `ecctools.py drift` warn, and never fail, when the Claude Code or Codex install reports a different version |
 | `KEYCHAIN_SECRETS` | Service names only, with the current user as account; values are entered locally |
 | `BACKUP_DIR` | `~/AgentPlatformBackups`; credential-bearing OpenClaw backups outside Git |
 
@@ -182,13 +183,13 @@ A GitHub comment body is written by whoever can comment, so a GitHub Slack app p
 
    It reads three kinds of comment. Conversation comments come from `/issues/{n}/comments`. For a pull request it also reads inline review comments (`/pulls/{n}/comments`) and review bodies (`/pulls/{n}/reviews`, timed by `submitted_at`, empty bodies skipped). When the event has a number but no `target_kind`, the drain tries the pull request endpoints too and takes a 404 to mean the number is an issue. For a whole repository it reads `/issues/comments` and `/pulls/comments`. GitHub has no repository-wide list of reviews, so an `@openclaw` review body is found only when the event names its pull request. More than 10 pages from any list is treated as a GitHub error, so a long list is never cut off without notice.
 2. It keeps comments whose author login is exactly `kennylhilljr` with type `User` and whose body mentions `@openclaw` in any case as a whole handle (not `@openclawbot`, `me@openclaw.com` or `@openclaw.com`; the router uses the same pattern, and both test against `openclaw-plugins/github-event-router/tests/fixtures/mention-cases.json`), skips the ones already delivered, and wakes the ops agent once per comment, oldest first: `openclaw agent --agent ops --message-file FILE --deliver --reply-channel slack --reply-to channel:C0CEMPH1L0N --timeout 600`. The message file holds a fixed header, whose first line tells the agent to start its Slack reply with `[ops]` (all bots share one Slack identity, so each message names its source), the comment link, `owner/name#number` and the comment body. It is created mode 0600 in a private temporary folder and deleted afterwards.
-3. A handled event file is deleted. A token, HTTP or network failure, or an agent run that fails or times out, moves the file to `~/.local/state/github-events/ops-deferred/` with an `attempts` count; the 24th attempt moves it to `ops-rejected/` instead. The updated file is written into the destination before the original is removed; if that fails, the original stays in the queue, the failure is logged and the run exits 1. Anything in the queue that is not a valid command event also goes to `ops-rejected/`, except a file that is not JSON yet and was written less than 30 seconds ago. Exit status 1 means something was deferred or given up on.
+3. A handled event file is deleted. A token, HTTP or network failure, or an agent run that fails or times out, moves the file to `~/.local/state/github-events/ops-deferred/` with an `attempts` count; the 24th attempt moves it to `ops-dead-letter/` instead, where nothing reads it again (look at it by hand). The updated file is written into the destination before the original is removed; if that fails, the original stays in the queue, the failure is logged and the run exits 1. Anything in the queue that is not a valid command event also goes to `ops-rejected/`, except a file that is not JSON yet and was written less than 30 seconds ago. Exit status 1 means something was deferred or given up on.
 
 When the router cannot publish a command request, it saves the request as its own file, `~/.local/state/github-events/ops-failed-<UUID>.json`, written to `.tmp/` with mode 0600, synced and renamed into place, so no file is ever appended to. Each drain run, after the queue checks pass, lists the queue root once and handles only the `ops-failed-<UUID>.json` names it found, so a request the router writes meanwhile waits for the next run. Entries are checked with `lstat`: a symlink or other non-regular entry is moved to `ops-rejected/` without reading its target. A regular file must hold exactly one valid command object; it is published as a normal event file in `ops/` (written in `.tmp/` and renamed into place) and deleted only after that succeeds. A file that is not one valid command object is moved to `ops-rejected/` unchanged. If reading, publishing, moving or deleting fails, the file stays where it is, the run exits 1 and the next run tries again; a request published twice is harmless because comments are deduplicated. `--dry-run` reads and validates each file the same way and logs whether it would publish it, move it to `ops-rejected/` or leave it because it cannot be read (then it exits 1, as a real run would), but changes nothing.
 
 The drain still replays the shared journal `ops-failed.jsonl` that older router versions appended to: it renames that file to `.ops-failed.replaying-<UTC time>.jsonl`, publishes every valid line, writes invalid lines to `ops-rejected/ops-failed-<UTC time>.jsonl`, and deletes the replaying file only after every line was published or rejected. When upgrading, stop the old router (disable the plugin or stop the Gateway) before the drain replays the remaining journal, so no late append lands in a file that is being replayed; then install the new router, which only writes `ops-failed-<UUID>.json` files.
 
-The drain refuses (exit 2, nothing moved) a queue folder that is a symlink, is not a folder, or is neither the default nor next to the router's `.github-events-queue` marker file, and it refuses when `ops-deferred` or `ops-rejected` is something other than a real folder. A lock file (`drain.lock` in the state folder) keeps two runs from overlapping. `--dry-run` reads the queue and GitHub and logs what it would do, without agent runs. It creates and changes no drain file: nothing in the queue, `ops-deferred/`, `ops-rejected/`, the failed-request files or the legacy journal is moved or written, the state folder and `state.json` are not created or rewritten, and the lock is not taken, so `drain.lock` is neither created nor truncated and a dry run previews even while a real run holds the lock. With `--retry-pending` it only lists the pending entries it would clear. A dry run still calls the token command and the GitHub API.
+The drain refuses (exit 2, nothing moved) a queue folder that is a symlink, is not a folder, or is neither the default nor next to the router's `.github-events-queue` marker file, and it refuses when `ops-deferred` `ops-rejected` or `ops-dead-letter` is something other than a real folder. A lock file (`drain.lock` in the state folder) keeps two runs from overlapping. `--dry-run` reads the queue and GitHub and logs what it would do, without agent runs. It creates and changes no drain file: nothing in the queue, `ops-deferred/`, `ops-rejected/`, `ops-dead-letter/`, the failed-request files or the legacy journal is moved or written, the state folder and `state.json` are not created or rewritten, and the lock is not taken, so `drain.lock` is neither created nor truncated and a dry run previews even while a real run holds the lock. With `--retry-pending` it only lists the pending entries it would clear. A dry run still calls the token command and the GitHub API.
 
 State lives in `~/.local/state/openclaw-gh-command-drain/state.json` (`OPENCLAW_GH_COMMAND_STATE_DIR` overrides the folder), keyed by repository name in lower case:
 
@@ -202,16 +203,17 @@ Before each `openclaw agent` run the drain writes a `pending` entry atomically; 
 
 A malformed state file is renamed to `state.json.corrupt-<UTC time>` and the drain starts empty. The token is never printed or logged.
 
-The launchd job [machine/launchd/com.kennylhilljr.openclaw-gh-command.plist](machine/launchd/com.kennylhilljr.openclaw-gh-command.plist) starts the drain when the queue folder has files (`QueueDirectories`), at load, and every hour (`StartInterval` 3600). Each run first moves deferred files older than one hour back into the queue, so the hourly run is what retries them. It logs to `~/Library/Logs/openclaw-gh-command.log`. `bootstrap.sh` does not install it. To install:
+The launchd job [machine/launchd/com.kennylhilljr.openclaw-gh-command.plist](machine/launchd/com.kennylhilljr.openclaw-gh-command.plist) starts the drain when the queue folder has files (`QueueDirectories`), at load, and every six hours (`StartInterval` 21600) as a backstop. Each run first moves deferred files older than one hour back into the queue, so a deferred event is retried by the next run, which a new queue file or the six hour backstop starts. An event that fails 24 times goes to `ops-dead-letter/` and is never retried, so launchd cannot keep running on it. `ThrottleInterval` 60 limits how often the job starts. It logs to `~/Library/Logs/openclaw-gh-command.log`. The file in `machine/launchd/` is a template with `__HOME__`, `__ECC_CUSTOMIZATION__`, `__PYTHON__`, `__PYTHON_BIN__` and `__NODE_BIN__` tokens, so it holds no account paths or Node patch version. `bootstrap.sh` does not install it. `render-plist` fills the tokens from the current account, the checkout, and the `python3` and `node` found on `PATH` (override with `--home`, `--python` and `--node-bin`), prints the result, and writes and loads nothing. To install:
 
 ```sh
 mkdir -p ~/.local/state/github-events/ops
-cp machine/launchd/com.kennylhilljr.openclaw-gh-command.plist ~/Library/LaunchAgents/
+python3 lib/ecctools.py render-plist > ~/Library/LaunchAgents/com.kennylhilljr.openclaw-gh-command.plist
+plutil -lint ~/Library/LaunchAgents/com.kennylhilljr.openclaw-gh-command.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.kennylhilljr.openclaw-gh-command.plist
 launchctl print gui/$(id -u)/com.kennylhilljr.openclaw-gh-command
 ```
 
-The plist names `/Users/bkh223` paths and the `ecc-customization` checkout under `~/Documents/GitHub`; edit them for another account. To roll back:
+After a Node upgrade, render the plist again so its `PATH` follows the new Node folder. `python3 lib/ecctools.py drift` compares the installed plist with the template. To roll back:
 
 ```sh
 launchctl bootout gui/$(id -u)/com.kennylhilljr.openclaw-gh-command
@@ -233,6 +235,8 @@ bin/ecc-kit new ../my-project --name "My Project" \
 ```
 
 The helper writes templates and `.agents/kit.json`, adds ignore entries, and links `.claude/skills` to `.agents/skills`. It keeps existing template destinations unless `--force` is given; it still writes the kit record and can append to `.gitignore`. The example does **not** create `tools/check.sh` or install a test framework.
+
+`kit/docs/` holds `SPEC-TEMPLATE.md` (EARS requirements with `REQ-` ids), `PRD-TEMPLATE.md` and `TEST-PLAN-TEMPLATE.md` (`AT-` ids mapped to `REQ-` ids). `kit-new` copies them into the project's `docs/` folder and also starts the files that `--spec`, `--prd` and `--test-plan` name (by default `docs/spec/SPEC-v1.md`, `docs/prd/PRD-v1.md` and `docs/test-plan/TEST-PLAN-v1.md`) from them, so the `{{SPEC}}`, `{{PRD}}` and `{{TEST_PLAN}}` paths resolve. An existing file at those paths is kept, even with `--force`, and a path outside the project is skipped.
 
 Use `python3 lib/ecctools.py kit-new --help` for `--slug`, document paths, milestone, run ID and command options. The default `uv`/`pytest`/`tools/ci.sh` strings are template values for destination projects, not working commands supplied by this repository.
 
@@ -307,6 +311,23 @@ ecc status --run-id my-project-m0a
 
 These commands are documented by the [operator skill](.agents/skills/shared/skills/ecc-operator/SKILL.md) from the shared catalog and [run-guide template](kit/.orchestration/RUN-GUIDE.md); their implementation is external. `bin/ecc` searches upward for `.orchestration/ecc.json`, or accepts `--project DIR`, prepends nvm's default Node when resolvable, and on macOS delegates through the orchestrator's Keychain wrapper. It does not itself implement orchestration or credential loading. `ecc --help` (or `-h`) on its own prints the wrapper's usage and exits 0 without a project, Node or Keychain access, so command-presence checks succeed anywhere; `ecc <command> --help` still reaches the orchestrator.
 
+### Report drift
+
+```sh
+python3 lib/ecctools.py drift
+```
+
+`drift` is read-only and always exits 0; findings print as `warning:` lines and a final count. It compares the pins in `stack.conf` (`CLAUDE_CODE_PKG`, `CODEX_PKG`, `GEMINI_PKG`, `OPENCLAW_PKG`) with the versions the installed CLIs report, checks that the Claude Code and Codex ECC installs match `ECC_VERSION` and each other, scans the MCP configs (`~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`, or each `--mcp-config FILE`) for `npx`, `bunx`, `uvx`, `pnpm dlx` and `npm exec` servers that use `@latest` or no version, and compares installed plists in `~/Library/LaunchAgents` (or `--launchd-dir`) with `machine/launchd/` and the orchestrator runtime's launchd templates. The only commands it runs are `<cli> --version` and `<cli> plugin list --json`. It prints server names and file paths, never environment values. `bootstrap.sh` runs it in the `verify` step.
+
+### Check requirement to test traceability
+
+```sh
+python3 lib/ecctools.py spec-lint --spec docs/spec/SPEC-v1.md --plan .orchestration/plan-m0.md \
+  --test-plan docs/test-plan/TEST-PLAN-v1.md --tests tests
+```
+
+`spec-lint` is a text scan. It exits 1 and prints `file:line: finding` for each of these: a `REQ-` heading in the spec that no plan `Criteria` cell cites, a `Criteria` id the spec does not define, an `AT-` id in the first column of a test plan table that no test docstring starts a line with, and a docstring id the test plan does not define. It exits 0 when none are found, and fails on an unreadable input instead of passing. `--plan` may be repeated. The defaults are the paths `kit-new` creates, so a CI step can run it without options beyond `--plan`.
+
 ### Capture and restore selected settings
 
 Run only on the machine whose settings you intend to capture, then review the changes before committing:
@@ -343,13 +364,20 @@ The Python restore refuses an existing destination and unsafe archive members (a
 python3 tests/test_ecc_operator.py
 ```
 
-`.github/workflows/check.yml` runs `sh scripts/check.sh` for every pull request and push to `main` on macOS with Python 3.9 and 3.13; [docs/ci.md](docs/ci.md) describes it.
+`.github/workflows/check.yml` runs for every pull request and push to `main`: the Python-only checks on a pinned Ubuntu image with Python 3.9 and 3.13, and `sh scripts/check.sh` on a pinned macOS image with Python 3.13; [docs/ci.md](docs/ci.md) describes it.
 
 There is no coverage report. `tests/` holds `unittest` tests for the `ops` step, `merge-settings`, `openclaw-gh-app-token`, `openclaw-gh-command-drain` (`tests/test_gh_command_drain.py`) and the check runner, and for these `lib/ecctools.py` helpers:
 
 - `test_scan.py`: every token shape, the long opaque string rule (hex SHAs and single-case strings are not flagged), line numbers, skipped `.git` folders, skipped symlinks met during a folder walk, skipped binary files and the `scan` CLI output and exit codes. A symlink passed directly to `scan` is still scanned.
 - `test_scrubbing.py`: what `scrub_json` and `scrub_toml` remove and report. In JSON, harmless `SAFE_KEYS` values and booleans or `null` under secret-named keys are kept. TOML scrubbing is stricter: it also drops `authType` and secret-named booleans.
 - `test_kit.py`: `kit-new` output for every kit template, the `.agents/kit.json` record, the `.claude/skills` link, `.gitignore` entries, unknown placeholders, `kit-diff` and `kit-sync`.
+- `test_kit_templates.py`: the spec, PRD and test plan templates, their `REQ-` and `AT-` ids, and the seeding of the `--spec`, `--prd` and `--test-plan` paths by `kit-new`.
+- `test_ecc_drift.py`: `drift` against fake CLIs, MCP configs and plists in temporary folders.
+- `test_spec_lint_cmd.py`: `spec-lint` on consistent documents, a requirement with no plan row, orphans on both sides, comment-only ids and unreadable inputs.
+- `test_kit_defaults.py`: the kit's per-unit cost ceiling against the plan template default, the gemini standard model preference, and the risk to tier rule in the plan template.
+- `test_gh_command_plist.py`: the plist template has no account paths, keeps `QueueDirectories`, uses a 21600 second backstop, and `render-plist` fills every token, escapes XML and refuses unknown tokens.
+- `test_stack_pins.py`: `ECC_VERSION` and the CLI pins are exact versions, `plugin-version` reads a fake CLI, and the `ecc` step carries the mismatch warning.
+- `test_ci_workflow.py`: the Linux and macOS job split, pinned runner images, and that no Linux-listed test module needs a macOS-only tool.
 - `test_restore.py`: `restore --dry-run` writes nothing, with or without `--overwrite`.
 - `test_openclaw_restore.py`: `openclaw-restore` success, refused members, checksum checks, archives without an `openclaw` directory and staging cleanup.
 

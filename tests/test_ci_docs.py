@@ -86,20 +86,20 @@ class CheckWorkflow(unittest.TestCase):
             "  contents: read",
         ])
 
-    def test_job_matrix_actions_inputs_and_final_command(self):
+    def test_macos_job_matrix_actions_inputs_and_final_command(self):
         steps = [
             PINNED_ACTION.sub(r"      - uses: \g<action>", line)
             for line in self.sections["jobs"]
         ]
-        self.assertEqual(steps, [
-            "jobs:",
+        macos = steps[steps.index("  check:"):]
+        self.assertEqual(macos, [
             "  check:",
-            "    runs-on: macos-latest",
+            "    runs-on: macos-15",
             "    timeout-minutes: 30",
             "    strategy:",
             "      fail-fast: false",
             "      matrix:",
-            "        python-version: ['3.9', '3.13']",
+            "        python-version: ['3.13']",
             "    steps:",
             "      - uses: actions/checkout",
             "        with:",
@@ -119,7 +119,7 @@ class CheckWorkflow(unittest.TestCase):
     def test_every_action_is_pinned_to_a_full_sha(self):
         uses = [line for line in self.workflow.splitlines()
                 if re.match(r"^\s*-?\s*uses:", line)]
-        self.assertEqual(len(uses), 3)
+        self.assertEqual(len(uses), 5)
         for line in uses:
             with self.subTest(line=line):
                 self.assertRegex(line, PINNED_ACTION)
