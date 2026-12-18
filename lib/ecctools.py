@@ -13,6 +13,7 @@ and a secret scan. Standard library only; Python 3.9 or newer.
     ecctools.py openclaw-plugin --plugin-dir DIR --state-dir DIR
     ecctools.py scan PATH...
     ecctools.py spec-lint --plan FILE... [--spec FILE] [--test-plan FILE] [--tests DIR]
+    ecctools.py render-plist [--template FILE] [--home DIR] [--python PATH] [--node-bin DIR]
     ecctools.py drift [--stack FILE] [--home DIR] [--launchd-dir DIR] [--mcp-config FILE]...
     ecctools.py merge-settings --source FILE --target FILE [--home DIR]
                                [--github-dir DIR] [--dry-run]
@@ -1560,6 +1561,18 @@ def _plist_pairs(stack, home, launch_dir, root):
     return pairs
 
 
+def _plist_value_matches(want, have):
+    """Equal, where a template string that still holds an unfilled __NAME__
+    token (the Python or Node path, known only at install time) matches any text."""
+    if isinstance(want, str) and isinstance(have, str) and re.search(r"__[A-Z_]+__", want):
+        pattern = "".join(".+" if part.startswith("__") and part.endswith("__") and len(part) > 4
+                          else re.escape(part) for part in re.split(r"(__[A-Z_]+__)", want))
+        return re.fullmatch(pattern, have) is not None
+    if isinstance(want, list) and isinstance(have, list):
+        return len(want) == len(have) and all(_plist_value_matches(w, h) for w, h in zip(want, have))
+    return want == have
+
+
 def _plist_diff(template, installed, subs):
     import plistlib
     try:
@@ -1569,7 +1582,7 @@ def _plist_diff(template, installed, subs):
             have = plistlib.load(fh)
     except (OSError, ValueError, plistlib.InvalidFileException) as exc:
         return [f"unreadable ({type(exc).__name__})"]
-    return [k for k in PLIST_KEYS if want.get(k) != have.get(k)]
+    return [k for k in PLIST_KEYS if not _plist_value_matches(want.get(k), have.get(k))]
 
 
 def drift(stack_path, home, launch_dir, mcp_paths, out=None):
@@ -1756,6 +1769,32 @@ def spec_lint(spec, plans, test_plan, tests_dir, out=None):
     return 1 if findings else 0
 
 
+# ------------------------------------------------------------------ plist
+GH_COMMAND_PLIST = os.path.join(ROOT, "machine", "launchd", "com.kennylhilljr.openclaw-gh-command.plist")
+
+
+def render_plist(template, home, python, node_bin, out=None):
+    """Fill the __NAME__ tokens of a launchd plist template. Returns the text,
+    or raises SystemExit naming what is missing. Nothing is installed or loaded."""
+    from xml.sax.saxutils import escape
+    import plistlib
+    with open(template, encoding="utf-8") as fh:
+        text = fh.read()
+    python = python or shutil.which("python3") or sys.executable
+    node_bin = node_bin or (os.path.dirname(shutil.which("node") or "") or None)
+    if not node_bin:
+        raise SystemExit("render-plist: node is not on PATH; pass --node-bin DIR")
+    subs = {"__HOME__": home, "__ECC_CUSTOMIZATION__": ROOT, "__PYTHON__": python,
+            "__PYTHON_BIN__": os.path.dirname(python), "__NODE_BIN__": node_bin}
+    for k, v in subs.items():
+        text = text.replace(k, escape(v))
+    left = sorted(set(re.findall(r"__[A-Z_]+__", text)))
+    if left:
+        raise SystemExit(f"render-plist: unfilled tokens in {template}: {', '.join(left)}")
+    plistlib.loads(text.encode("utf-8"))   # must parse as a property list
+    return text
+
+
 # ------------------------------------------------------------------ main
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ecctools")
@@ -1809,6 +1848,13 @@ def main(argv=None):
     sl.add_argument("--plan", action="append", required=True, help="a milestone plan (Markdown); repeatable")
     sl.add_argument("--test-plan", default="docs/test-plan/TEST-PLAN-v1.md")
     sl.add_argument("--tests", default="tests", help="folder of Python tests to scan for docstring ids")
+    rp = sub.add_parser(
+        "render-plist", description="Print a launchd plist template with its __NAME__ tokens filled in. "
+                                    "Writes nothing and never calls launchctl.")
+    rp.add_argument("--template", default=GH_COMMAND_PLIST)
+    rp.add_argument("--home", default=os.path.expanduser("~"))
+    rp.add_argument("--python", help="default: python3 on PATH")
+    rp.add_argument("--node-bin", help="folder holding node (default: where node is on PATH)")
     dr = sub.add_parser(
         "drift", description="Read-only report of version, ECC install, MCP launcher and launchd "
                              "plist drift. Prints warnings and exits 0.")
@@ -1849,6 +1895,9 @@ def main(argv=None):
         return 1 if hits else 0
     if a.cmd == "spec-lint":
         return spec_lint(a.spec, a.plan, a.test_plan, a.tests)
+    if a.cmd == "render-plist":
+        sys.stdout.write(render_plist(a.template, os.path.abspath(a.home), a.python, a.node_bin))
+        return 0
     if a.cmd == "drift":
         home = os.path.abspath(a.home)
         mcp = a.mcp_config or [os.path.join(home, ".claude.json"),

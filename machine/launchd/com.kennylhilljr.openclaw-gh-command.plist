@@ -1,34 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: render it with `python3 lib/ecctools.py render-plist`, which fills in
+     the double-underscore tokens. Do not copy it to ~/Library/LaunchAgents as it is. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
 	<string>com.kennylhilljr.openclaw-gh-command</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3</string>
-		<string>/Users/bkh223/Documents/GitHub/ecc-customization/lib/gh_command_drain.py</string>
+		<string>__PYTHON__</string>
+		<string>__ECC_CUSTOMIZATION__/lib/gh_command_drain.py</string>
 	</array>
 	<key>QueueDirectories</key>
 	<array>
-		<string>/Users/bkh223/.local/state/github-events/ops</string>
+		<string>__HOME__/.local/state/github-events/ops</string>
 	</array>
 	<key>StartInterval</key>
-	<integer>3600</integer>
+	<integer>21600</integer>
 	<key>ThrottleInterval</key>
 	<integer>60</integer>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardOutPath</key>
-	<string>/Users/bkh223/Library/Logs/openclaw-gh-command.log</string>
+	<string>__HOME__/Library/Logs/openclaw-gh-command.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/bkh223/Library/Logs/openclaw-gh-command.log</string>
+	<string>__HOME__/Library/Logs/openclaw-gh-command.log</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin:/opt/homebrew/bin:/Users/bkh223/.local/bin:/Users/bkh223/.nvm/versions/node/v24.16.0/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<string>__PYTHON_BIN__:/opt/homebrew/bin:__HOME__/.local/bin:__NODE_BIN__:/usr/bin:/bin:/usr/sbin:/sbin</string>
 		<key>HOME</key>
-		<string>/Users/bkh223</string>
+		<string>__HOME__</string>
 		<key>SSL_CERT_FILE</key>
 		<string>/etc/ssl/cert.pem</string>
 	</dict>

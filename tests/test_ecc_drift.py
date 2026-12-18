@@ -39,6 +39,13 @@ def fake_cli(bindir, name, version, plugin_version=None):
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
 
 
+def rendered(home):
+    r = subprocess.run([sys.executable, LIB, "render-plist", "--home", home, "--node-bin", "/fake/node/bin",
+                        "--python", "/fake/python/bin/python3"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
 class Drift(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -126,10 +133,8 @@ class Drift(unittest.TestCase):
         self.all_clis()
         label = "com.kennylhilljr.openclaw-gh-command"
         installed = os.path.join(self.launch, label + ".plist")
-        tmpl = os.path.join(ROOT, "machine", "launchd", label + ".plist")
-        with open(tmpl) as fh:
-            text = fh.read()
-        text = text.replace("<integer>3600</integer>", "<integer>60</integer>", 1)
+        text = rendered(self.home)
+        text = text.replace("<integer>21600</integer>", "<integer>60</integer>", 1)
         with open(installed, "w") as fh:
             fh.write(text)
         before = os.stat(installed).st_mtime_ns
@@ -142,11 +147,8 @@ class Drift(unittest.TestCase):
     def test_installed_plist_equal_to_template_is_ok(self):
         self.all_clis()
         label = "com.kennylhilljr.openclaw-gh-command"
-        tmpl = os.path.join(ROOT, "machine", "launchd", label + ".plist")
-        with open(tmpl) as fh:
-            text = fh.read()
         with open(os.path.join(self.launch, label + ".plist"), "w") as fh:
-            fh.write(text)
+            fh.write(rendered(self.home))
         r = self.run_drift("--mcp-config", os.path.join(self.home, "none.json"))
         self.assertIn(f"ok: {label}.plist matches its template", r.stdout)
 
