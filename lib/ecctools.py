@@ -12,6 +12,7 @@ and a secret scan. Standard library only; Python 3.9 or newer.
     ecctools.py openclaw-restore --archive PATH --dest DIR
     ecctools.py openclaw-plugin --plugin-dir DIR --state-dir DIR
     ecctools.py scan PATH...
+    ecctools.py spec-lint --plan FILE... [--spec FILE] [--test-plan FILE] [--tests DIR]
     ecctools.py drift [--stack FILE] [--home DIR] [--launchd-dir DIR] [--mcp-config FILE]...
     ecctools.py merge-settings --source FILE --target FILE [--home DIR]
                                [--github-dir DIR] [--dry-run]
@@ -1647,6 +1648,114 @@ def drift(stack_path, home, launch_dir, mcp_paths, out=None):
     return 0
 
 
+# ------------------------------------------------------------------ spec-lint
+SPEC_REQ = re.compile(r"\bREQ-(?:[A-Z][A-Z0-9]*-)?\d+\b")
+SPEC_AT = re.compile(r"\bAT-(?:[A-Z][A-Z0-9]*-)?\d+\b")
+
+
+def _read_lines(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SystemExit(f"spec-lint: cannot read {path}: {type(exc).__name__}")
+
+
+def _spec_requirements(path):
+    """{REQ id: line} for each requirement heading ('### REQ-001 Title')."""
+    out = {}
+    for n, line in enumerate(_read_lines(path), 1):
+        m = re.match(r"^#{1,6}\s+(" + SPEC_REQ.pattern + r")\b", line)
+        if m:
+            out.setdefault(m.group(1), n)
+    return out
+
+
+def _table_column_ids(path, header_re, id_re, first_column_only=False):
+    """{id: line} for ids in the column whose header matches header_re, in
+    every Markdown table of the file. With first_column_only, only ids in a
+    row's first cell count."""
+    out, col = {}, None
+    for n, line in enumerate(_read_lines(path), 1):
+        if not line.lstrip().startswith("|"):
+            col = None
+            continue
+        cells = split_table_row(line)
+        if col is None:
+            hit = [i for i, c in enumerate(cells) if re.fullmatch(header_re, c.strip("` *"), re.I)]
+            col = hit[0] if hit else -1
+            continue
+        if col < 0 or set("".join(cells)) <= set("-: "):
+            continue
+        cell = cells[0] if first_column_only else (cells[col] if col < len(cells) else "")
+        for m in id_re.findall(cell):
+            out.setdefault(m, n)
+    return out
+
+
+def _docstring_ids(tests_dir):
+    """{AT id: 'path:line'} from module, class and function docstrings."""
+    import ast
+    out = {}
+    for d, dirs, files in os.walk(tests_dir):
+        dirs[:] = sorted(x for x in dirs if x not in (".git", "__pycache__", "node_modules"))
+        for f in sorted(files):
+            if not f.endswith(".py"):
+                continue
+            path = os.path.join(d, f)
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read(), path)
+            except (OSError, SyntaxError, ValueError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    doc = ast.get_docstring(node, clean=False)
+                    if not doc:
+                        continue
+                    line = getattr(node, "lineno", 1)
+                    # an id counts when a docstring line starts with it
+                    for text in doc.splitlines():
+                        m = SPEC_AT.match(text.strip())
+                        if m:
+                            out.setdefault(m.group(0), f"{path}:{line}")
+    return out
+
+
+def spec_lint(spec, plans, test_plan, tests_dir, out=None):
+    """Requirement to test traceability. Returns 1 when anything is found."""
+    out = out or sys.stdout
+    findings = []
+    reqs = _spec_requirements(spec)
+    if not reqs:
+        findings.append((spec, 1, "no requirement headings (### REQ-...) found"))
+    plan_ids = {}
+    for plan in plans:
+        for rid, n in _table_column_ids(plan, r"criteria", SPEC_REQ).items():
+            plan_ids.setdefault(rid, (plan, n))
+    for rid, n in sorted(reqs.items(), key=lambda x: x[1]):
+        if rid not in plan_ids:
+            findings.append((spec, n, f"{rid} is in no plan Criteria cell"))
+    for rid, (plan, n) in sorted(plan_ids.items()):
+        if rid not in reqs:
+            findings.append((plan, n, f"{rid} in a plan Criteria cell is not defined in the spec (orphan)"))
+    ats = _table_column_ids(test_plan, r"id", SPEC_AT, first_column_only=True)
+    if not ats:
+        findings.append((test_plan, 1, "no AT ids found in the first column of a test plan table"))
+    tests = _docstring_ids(tests_dir)
+    for aid, n in sorted(ats.items(), key=lambda x: x[1]):
+        if aid not in tests:
+            findings.append((test_plan, n, f"{aid} appears in no test docstring"))
+    for aid, where in sorted(tests.items()):
+        if aid not in ats:
+            path, _, line = where.rpartition(":")
+            findings.append((path, int(line), f"{aid} in a test docstring is not in the test plan (orphan)"))
+    for path, n, msg in findings:
+        print(f"{path}:{n}: {msg}", file=out)
+    print(f"spec-lint: {len(findings)} finding(s)", file=out)
+    return 1 if findings else 0
+
+
 # ------------------------------------------------------------------ main
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ecctools")
@@ -1692,6 +1801,14 @@ def main(argv=None):
     op.add_argument("--state-dir", required=True)
     sc = sub.add_parser("scan")
     sc.add_argument("paths", nargs="+")
+    sl = sub.add_parser(
+        "spec-lint", description="Check that every requirement id in the spec is cited in a plan "
+                                 "Criteria cell and every acceptance test id in the test plan is "
+                                 "in a test docstring; list orphans. Exits 1 on findings.")
+    sl.add_argument("--spec", default="docs/spec/SPEC-v1.md")
+    sl.add_argument("--plan", action="append", required=True, help="a milestone plan (Markdown); repeatable")
+    sl.add_argument("--test-plan", default="docs/test-plan/TEST-PLAN-v1.md")
+    sl.add_argument("--tests", default="tests", help="folder of Python tests to scan for docstring ids")
     dr = sub.add_parser(
         "drift", description="Read-only report of version, ECC install, MCP launcher and launchd "
                              "plist drift. Prints warnings and exits 0.")
@@ -1730,6 +1847,8 @@ def main(argv=None):
         for path, n, kind in hits:
             print(f"{path}:{n}: looks like a {kind}")
         return 1 if hits else 0
+    if a.cmd == "spec-lint":
+        return spec_lint(a.spec, a.plan, a.test_plan, a.tests)
     if a.cmd == "drift":
         home = os.path.abspath(a.home)
         mcp = a.mcp_config or [os.path.join(home, ".claude.json"),

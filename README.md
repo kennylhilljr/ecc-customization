@@ -316,6 +316,15 @@ python3 lib/ecctools.py drift
 
 `drift` is read-only and always exits 0; findings print as `warning:` lines and a final count. It compares the pins in `stack.conf` (`CLAUDE_CODE_PKG`, `CODEX_PKG`, `GEMINI_PKG`, `OPENCLAW_PKG`) with the versions the installed CLIs report, checks that the Claude Code and Codex ECC installs match `ECC_VERSION` and each other, scans the MCP configs (`~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`, or each `--mcp-config FILE`) for `npx`, `bunx`, `uvx`, `pnpm dlx` and `npm exec` servers that use `@latest` or no version, and compares installed plists in `~/Library/LaunchAgents` (or `--launchd-dir`) with `machine/launchd/` and the orchestrator runtime's launchd templates. The only commands it runs are `<cli> --version` and `<cli> plugin list --json`. It prints server names and file paths, never environment values. `bootstrap.sh` runs it in the `verify` step.
 
+### Check requirement to test traceability
+
+```sh
+python3 lib/ecctools.py spec-lint --spec docs/spec/SPEC-v1.md --plan .orchestration/plan-m0.md \
+  --test-plan docs/test-plan/TEST-PLAN-v1.md --tests tests
+```
+
+`spec-lint` is a text scan. It exits 1 and prints `file:line: finding` for each of these: a `REQ-` heading in the spec that no plan `Criteria` cell cites, a `Criteria` id the spec does not define, an `AT-` id in the first column of a test plan table that no test docstring starts a line with, and a docstring id the test plan does not define. It exits 0 when none are found, and fails on an unreadable input instead of passing. `--plan` may be repeated. The defaults are the paths `kit-new` creates, so a CI step can run it without options beyond `--plan`.
+
 ### Capture and restore selected settings
 
 Run only on the machine whose settings you intend to capture, then review the changes before committing:
@@ -361,6 +370,7 @@ There is no coverage report. `tests/` holds `unittest` tests for the `ops` step,
 - `test_kit.py`: `kit-new` output for every kit template, the `.agents/kit.json` record, the `.claude/skills` link, `.gitignore` entries, unknown placeholders, `kit-diff` and `kit-sync`.
 - `test_kit_templates.py`: the spec, PRD and test plan templates, their `REQ-` and `AT-` ids, and the seeding of the `--spec`, `--prd` and `--test-plan` paths by `kit-new`.
 - `test_ecc_drift.py`: `drift` against fake CLIs, MCP configs and plists in temporary folders.
+- `test_spec_lint_cmd.py`: `spec-lint` on consistent documents, a requirement with no plan row, orphans on both sides, comment-only ids and unreadable inputs.
 - `test_restore.py`: `restore --dry-run` writes nothing, with or without `--overwrite`.
 - `test_openclaw_restore.py`: `openclaw-restore` success, refused members, checksum checks, archives without an `openclaw` directory and staging cleanup.
 
