@@ -777,6 +777,28 @@ def _stack_value(name, default):
     return default
 
 
+DOC_SEEDS = [("SPEC", "SPEC-TEMPLATE.md"), ("PRD", "PRD-TEMPLATE.md"),
+             ("TEST_PLAN", "TEST-PLAN-TEMPLATE.md")]
+
+
+def _seed_docs(repo, vars_):
+    """Start the files that {{SPEC}}, {{PRD}} and {{TEST_PLAN}} point at from
+    the kit templates, so the paths in team.json and AGENTS.md resolve. A file
+    that already exists is never touched, and a path outside the project is
+    skipped."""
+    for var, template in DOC_SEEDS:
+        rel = vars_[var]
+        dest = os.path.normpath(os.path.join(repo, rel))
+        if os.path.isabs(rel) or not dest.startswith(repo + os.sep):
+            print(f"  skipped  {rel} ({var} is outside the project)")
+            continue
+        if os.path.exists(dest):
+            print(f"  kept     {rel} (exists)")
+            continue
+        _write(dest, _render(os.path.join(KIT, "docs", template), vars_))
+        print(f"  seeded   {rel} (from docs/{template})")
+
+
 def kit_new(repo, a):
     repo = os.path.abspath(os.path.expanduser(repo))
     if not os.path.isdir(repo):
@@ -804,6 +826,7 @@ def kit_new(repo, a):
             continue
         _write(dest, text)
         print(f"  wrote    {rel}")
+    _seed_docs(repo, vars_)
     link = os.path.join(repo, ".claude", "skills")
     if not os.path.lexists(link):
         os.makedirs(os.path.dirname(link), exist_ok=True)

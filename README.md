@@ -233,6 +233,8 @@ bin/ecc-kit new ../my-project --name "My Project" \
 
 The helper writes templates and `.agents/kit.json`, adds ignore entries, and links `.claude/skills` to `.agents/skills`. It keeps existing template destinations unless `--force` is given; it still writes the kit record and can append to `.gitignore`. The example does **not** create `tools/check.sh` or install a test framework.
 
+`kit/docs/` holds `SPEC-TEMPLATE.md` (EARS requirements with `REQ-` ids), `PRD-TEMPLATE.md` and `TEST-PLAN-TEMPLATE.md` (`AT-` ids mapped to `REQ-` ids). `kit-new` copies them into the project's `docs/` folder and also starts the files that `--spec`, `--prd` and `--test-plan` name (by default `docs/spec/SPEC-v1.md`, `docs/prd/PRD-v1.md` and `docs/test-plan/TEST-PLAN-v1.md`) from them, so the `{{SPEC}}`, `{{PRD}}` and `{{TEST_PLAN}}` paths resolve. An existing file at those paths is kept, even with `--force`, and a path outside the project is skipped.
+
 Use `python3 lib/ecctools.py kit-new --help` for `--slug`, document paths, milestone, run ID and command options. The default `uv`/`pytest`/`tools/ci.sh` strings are template values for destination projects, not working commands supplied by this repository.
 
 Fill in high-risk paths, contract paths, milestone document sections, project rules, the generated run skill and a milestone plan before running ECC. Compare or propagate later kit changes with:
@@ -357,6 +359,8 @@ There is no coverage report. `tests/` holds `unittest` tests for the `ops` step,
 - `test_scan.py`: every token shape, the long opaque string rule (hex SHAs and single-case strings are not flagged), line numbers, skipped `.git` folders, skipped symlinks met during a folder walk, skipped binary files and the `scan` CLI output and exit codes. A symlink passed directly to `scan` is still scanned.
 - `test_scrubbing.py`: what `scrub_json` and `scrub_toml` remove and report. In JSON, harmless `SAFE_KEYS` values and booleans or `null` under secret-named keys are kept. TOML scrubbing is stricter: it also drops `authType` and secret-named booleans.
 - `test_kit.py`: `kit-new` output for every kit template, the `.agents/kit.json` record, the `.claude/skills` link, `.gitignore` entries, unknown placeholders, `kit-diff` and `kit-sync`.
+- `test_kit_templates.py`: the spec, PRD and test plan templates, their `REQ-` and `AT-` ids, and the seeding of the `--spec`, `--prd` and `--test-plan` paths by `kit-new`.
+- `test_ecc_drift.py`: `drift` against fake CLIs, MCP configs and plists in temporary folders.
 - `test_restore.py`: `restore --dry-run` writes nothing, with or without `--overwrite`.
 - `test_openclaw_restore.py`: `openclaw-restore` success, refused members, checksum checks, archives without an `openclaw` directory and staging cleanup.
 
