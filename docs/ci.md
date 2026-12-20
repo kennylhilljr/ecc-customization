@@ -13,4 +13,12 @@ Node 24 matches `NODE_VERSION` in `stack.conf`. Keep the workflow's `node-versio
 
 The `ruff-lint` check needs `ruff`, which neither runner image includes, so both jobs install a pinned version with pip.
 
-`tests/test_ci_docs.py` checks the macOS job and the pinned actions against these rules, and `tests/test_ci_workflow.py` checks the job split.
+`tests/test_ci_docs.py` checks the workflow file against these rules.
+
+## Shared skills
+
+The shared skills catalog (`kennylhilljr/skills-catalog`) is a submodule at `.agents/skills/shared`, pinned to a release tag's commit. `.claude/skills/<name>` holds one relative link per shared skill, for example `.claude/skills/verify-change -> ../../.agents/skills/shared/skills/verify-change`. The links stay inside the repository and are written by the catalog's own `tools/link-consumer`; never edit them or anything inside the submodule by hand. A catalog bump PR moves the gitlink and rewrites the links together.
+
+The workflow's checkout step sets `submodules: true`, so the job has the pinned catalog. The catalog is public, so the checkout needs no credential.
+
+The `shared-links` check runs `link-consumer --check` from the pinned submodule. It fails on a missing, dangling, extra or wrong-target link, or a real folder that shadows a shared name. Without the submodule checked out, it fails with `shared skills missing`. It also fails when `.gitmodules` has no `.agents/skills/shared` entry or its URL is anything but `https://github.com/kennylhilljr/skills-catalog.git`.

@@ -29,8 +29,10 @@ LABELS = [
     "secret-scan",
     "plist-lint",
     "plugin-tests",
+    "shared-links",
     "diff-check",
 ]
+SHARED = os.path.join(".agents", "skills", "shared")
 
 
 def write_executable(path, body):
@@ -84,7 +86,16 @@ class CheckScript(unittest.TestCase):
             source = os.path.join(ROOT, rel)
             target = os.path.join(repo, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            shutil.copy2(source, target)
+            if os.path.islink(source):
+                # The .claude/skills links into the shared submodule.
+                os.symlink(os.readlink(source), target)
+            elif rel == SHARED:
+                # The submodule gitlink: copy its checked-out tree as plain
+                # files, without its .git pointer.
+                shutil.copytree(source, target, symlinks=True,
+                                ignore=shutil.ignore_patterns(".git"))
+            else:
+                shutil.copy2(source, target)
         subprocess.run(["git", "init", "-q", repo], check=True)
         subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
         return repo
@@ -318,6 +329,59 @@ class CheckScript(unittest.TestCase):
         self.assertFalse(os.path.exists(check_tmp))
         for current, dirs, _files in os.walk(repo):
             self.assertNotIn("__pycache__", dirs, current)
+
+    def replace_unit_tests(self, repo):
+        # The full suite runs in the clean-run test; here one passing test
+        # keeps unit-tests green without running the suite again per case.
+        tests = os.path.join(repo, "tests")
+        for name in os.listdir(tests):
+            if name.startswith("test_") and name.endswith(".py"):
+                os.unlink(os.path.join(tests, name))
+        with open(os.path.join(tests, "test_placeholder.py"), "w", encoding="utf-8") as fh:
+            fh.write(
+                "import unittest\n\n"
+                "class Placeholder(unittest.TestCase):\n"
+                "    def test_passes(self):\n"
+                "        pass\n"
+            )
+
+    def test_shared_links_failures_do_not_stop_later_checks(self):
+        cases = (
+            ("missing .gitmodules entry", "no .agents/skills/shared submodule in .gitmodules"),
+            ("another submodule URL", "submodule URL is not https://github.com/kennylhilljr/skills-catalog.git"),
+            ("submodule not checked out", "shared skills missing"),
+            ("missing link", "link-consumer: missing: .claude/skills/verify-change"),
+            ("shadowing folder", "link-consumer: shadow: .claude/skills/verify-change"),
+        )
+        for case, message in cases:
+            with self.subTest(case=case):
+                repo = self.fixture("fixture " + case)
+                self.replace_unit_tests(repo)
+                gitmodules = os.path.join(repo, ".gitmodules")
+                link = os.path.join(repo, ".claude", "skills", "verify-change")
+                if case == "missing .gitmodules entry":
+                    os.unlink(gitmodules)
+                elif case == "another submodule URL":
+                    with open(gitmodules, encoding="utf-8") as fh:
+                        text = fh.read()
+                    with open(gitmodules, "w", encoding="utf-8") as fh:
+                        fh.write(text.replace(
+                            "https://github.com/kennylhilljr/skills-catalog.git",
+                            "https://github.com/example/skills-catalog.git"))
+                elif case == "submodule not checked out":
+                    shutil.rmtree(os.path.join(repo, SHARED))
+                    os.makedirs(os.path.join(repo, SHARED))
+                elif case == "missing link":
+                    os.unlink(link)
+                else:
+                    os.unlink(link)
+                    os.makedirs(link)
+                    with open(os.path.join(link, "SKILL.md"), "w", encoding="utf-8") as fh:
+                        fh.write("---\nname: verify-change\n---\n")
+                result = self.run_check(repo)
+                self.assert_failed_check(result, "shared-links")
+                self.assertIn(message, result.stdout + result.stderr)
+                self.assertRegex(result.stdout, r"(?m)^PASS unit-tests$")
 
     def test_mktemp_setup_failure_is_reported(self):
         repo = self.fixture()
