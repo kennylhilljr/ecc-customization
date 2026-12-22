@@ -38,7 +38,7 @@ sh scripts/check.sh
 - `secret-scan`: scan the repository's maintained content roots.
 - `plist-lint`: lint the maintained launchd property lists.
 - `plugin-tests`: run the GitHub event router Node tests.
-- `shared-links`: run `link-consumer --check` from the shared skills catalog submodule: `.gitmodules` names `.agents/skills/shared` at `https://github.com/kennylhilljr/skills-catalog.git`, the submodule is checked out, and every `.claude/skills/<name>` link is present and resolves into it.
+- `shared-links`: run `link-consumer --check` from the shared skills catalog submodule: `.gitmodules` names `.agents/skills/shared` at `https://github.com/kennylhilljr/skills-catalog.git` with `shallow = true`, the submodule is checked out, and every `.claude/skills/<name>` link is present and resolves into it.
 - `diff-check`: check the working tree diff for whitespace errors.
 
 The runner creates `/tmp/ecc-check.XXXXXX` storage without using the incoming `TMPDIR`, directs Python bytecode and the npm cache away from the checkout, and removes the storage on exit or a catchable termination signal. It prints one status for every check and continues after failures, then exits 1 if any check failed. `plist-lint` is skipped with an explanation only when `plutil` is unavailable; a failing `plutil` is a failed check. `ruff-lint` needs `ruff` on `PATH` (`brew install ruff`; the bootstrap `brew` step installs it) and fails without it; with `target-version = "py39"` its `FA102` rule reports `X | None` style annotations that would break at import on Python 3.9. A missing required script or other prerequisite is also a failure.
