@@ -21,4 +21,4 @@ The shared skills catalog (`kennylhilljr/skills-catalog`) is a submodule at `.ag
 
 The workflow's checkout step sets `submodules: true`, so the job has the pinned catalog. The catalog is public, so the checkout needs no credential.
 
-The `shared-links` check runs `link-consumer --check` from the pinned submodule. It fails on a missing, dangling, extra or wrong-target link, or a real folder that shadows a shared name. Without the submodule checked out, it fails with `shared skills missing`. It also fails when `.gitmodules` has no `.agents/skills/shared` entry or its URL is anything but `https://github.com/kennylhilljr/skills-catalog.git`.
+The `shared-links` check runs `link-consumer --check` from the pinned submodule. It fails on a missing, dangling, extra or wrong-target link, or a real folder that shadows a shared name. Without the submodule checked out, it fails with `shared skills missing`. It also fails when `.gitmodules` has no `.agents/skills/shared` entry or its URL is anything but `https://github.com/kennylhilljr/skills-catalog.git`, or when that entry is not `shallow = true`.

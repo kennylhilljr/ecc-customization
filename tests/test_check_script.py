@@ -349,6 +349,8 @@ class CheckScript(unittest.TestCase):
         cases = (
             ("missing .gitmodules entry", "no .agents/skills/shared submodule in .gitmodules"),
             ("another submodule URL", "submodule URL is not https://github.com/kennylhilljr/skills-catalog.git"),
+            ("shallow false", "check: the .agents/skills/shared submodule is not shallow = true"),
+            ("shallow missing", "check: the .agents/skills/shared submodule is not shallow = true"),
             ("submodule not checked out", "shared skills missing"),
             ("missing link", "link-consumer: missing: .claude/skills/verify-change"),
             ("shadowing folder", "link-consumer: shadow: .claude/skills/verify-change"),
@@ -368,6 +370,18 @@ class CheckScript(unittest.TestCase):
                         fh.write(text.replace(
                             "https://github.com/kennylhilljr/skills-catalog.git",
                             "https://github.com/example/skills-catalog.git"))
+                elif case in ("shallow false", "shallow missing"):
+                    with open(gitmodules, encoding="utf-8") as fh:
+                        text = fh.read()
+                    if case == "shallow false":
+                        new_text = text.replace("shallow = true", "shallow = false")
+                    else:
+                        new_text = "".join(
+                            line for line in text.splitlines(True)
+                            if "shallow = true" not in line)
+                    self.assertNotEqual(new_text, text)
+                    with open(gitmodules, "w", encoding="utf-8") as fh:
+                        fh.write(new_text)
                 elif case == "submodule not checked out":
                     shutil.rmtree(os.path.join(repo, SHARED))
                     os.makedirs(os.path.join(repo, SHARED))

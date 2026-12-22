@@ -95,14 +95,20 @@ ruff_lint() {
 
 shared_links() {
     # The shared skills catalog submodule (skills-catalog DESIGN 4.2, 4.3):
-    # one .gitmodules entry at the one allowed URL, checked out, and every
-    # .claude/skills/<name> link present and resolving into it.
+    # one .gitmodules entry at the one allowed URL with shallow = true,
+    # checked out, and every .claude/skills/<name> link present and
+    # resolving into it.
     url=$(git config -f .gitmodules --get submodule..agents/skills/shared.url 2>/dev/null) || {
         printf 'check: no .agents/skills/shared submodule in .gitmodules\n' >&2
         return 1
     }
     if [ "$url" != "https://github.com/kennylhilljr/skills-catalog.git" ]; then
         printf 'check: the .agents/skills/shared submodule URL is not https://github.com/kennylhilljr/skills-catalog.git\n' >&2
+        return 1
+    fi
+    shallow=$(git config -f .gitmodules --get submodule..agents/skills/shared.shallow 2>/dev/null) || shallow=
+    if [ "$shallow" != "true" ]; then
+        printf 'check: the .agents/skills/shared submodule is not shallow = true\n' >&2
         return 1
     fi
     if [ ! -f .agents/skills/shared/tools/link-consumer ]; then
