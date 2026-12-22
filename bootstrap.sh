@@ -249,6 +249,18 @@ s_skills() {
   step "skills: shared user-level skills from this repository"
   for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
     run mkdir -p "$target"
+    # Links an earlier run made to a skill folder that has since left skills/.
+    for link in "$target"/* "$target"/.[!.]*; do
+      [ -L "$link" ] && [ ! -e "$link" ] || continue
+      dest=$(readlink "$link")
+      case "$dest" in
+        */../*|*/..) continue ;;
+        "$HERE"/skills/*) ;;
+        *) continue ;;
+      esac
+      if ! run rm -f "$link"; then warn "could not remove dangling link $link"
+      elif [ $DRY -eq 0 ]; then say "   removed dangling link $link (to $dest)"; fi
+    done
     for s in "$HERE"/skills/*/; do
       [ -f "$s/SKILL.md" ] || continue
       name=$(basename "$s"); link="$target/$name"
