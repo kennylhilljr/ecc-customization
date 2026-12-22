@@ -11,4 +11,4 @@ No skill lives here today. The skills that used to be here are delivered by the 
 | `ecc-operator` | `skills/ecc-operator` | Set a repository up for ECC, [approve a plan](../.agents/skills/shared/skills/ecc-operator/SKILL.md#approve-plan), and start, drive or check a milestone run |
 | `ears-notation` | `skills/ears-notation` | Write testable requirements in EARS syntax |
 
-An earlier `bootstrap.sh` run linked `~/.claude/skills/ecc-operator`, `~/.claude/skills/ears-notation` and the same two names under `~/.agents/skills` to the folders here. Those links now dangle; remove them before running `install-local`.
+An earlier `bootstrap.sh` run linked `~/.claude/skills/ecc-operator`, `~/.claude/skills/ears-notation` and the same two names under `~/.agents/skills` to the folders here. Those links now dangle. The `skills` step (`./bootstrap.sh --only skills`) removes every link in those two folders that points into this `skills/` folder and no longer resolves, and prints each one; run it before `install-local`. With `--dry-run` it only prints the removals. Links to other places, links that still resolve, and real files or folders are left alone.

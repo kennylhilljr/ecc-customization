@@ -121,7 +121,7 @@ On the target Mac, review `stack.conf`, preview, then run:
 ./bootstrap.sh
 ```
 
-The steps run in this order: `prereqs`, `brew`, `node`, `clis`, `repos`, `runtime`, `ecc`, `skills`, `shell`, `machine`, `openclaw`, `ops`, `secrets`, `launchd`, `verify`. Together they install the toolchain and CLIs, clone the configured repositories, create a detached runtime worktree outside Documents, link skills, add `bin/` to the zsh PATH, restore any snapshot, configure OpenClaw, set up the OpenClaw ops agent, offer Keychain entry, install background agents and check the configured projects.
+The steps run in this order: `prereqs`, `brew`, `node`, `clis`, `repos`, `runtime`, `ecc`, `skills`, `shell`, `machine`, `openclaw`, `ops`, `secrets`, `launchd`, `verify`. Together they install the toolchain and CLIs, clone the configured repositories, create a detached runtime worktree outside Documents, link skills (and remove dangling links to skills that left `skills/`), add `bin/` to the zsh PATH, restore any snapshot, configure OpenClaw, set up the OpenClaw ops agent, offer Keychain entry, install background agents and check the configured projects.
 
 Finish the owner tasks in the summary and rerun the relevant steps. Sign-ins include `gh auth login`, `claude auth login`, `codex login` and Gemini's interactive sign-in. OpenClaw may need onboarding or `openclaw doctor` after a restore. [docs/REDEPLOY.md](docs/REDEPLOY.md) has the full procedure.
 
