@@ -397,6 +397,15 @@ class CheckScript(unittest.TestCase):
                 self.assertIn(message, result.stdout + result.stderr)
                 self.assertRegex(result.stdout, r"(?m)^PASS unit-tests$")
 
+    def test_unparsable_new_lib_module_fails_python_syntax(self):
+        repo = self.fixture()
+        self.replace_unit_tests(repo)
+        with open(os.path.join(repo, "lib", "broken.py"), "w", encoding="utf-8") as fh:
+            fh.write("def broken(:\n")
+        result = self.run_check(repo)
+        self.assert_failed_check(result, "python-syntax")
+        self.assertRegex(result.stdout, r"(?m)^PASS unit-tests$")
+
     def test_mktemp_setup_failure_is_reported(self):
         repo = self.fixture()
         stub = os.path.join(self.base, "failing mktemp")
