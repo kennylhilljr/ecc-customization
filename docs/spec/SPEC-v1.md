@@ -115,7 +115,7 @@ A change takes effect on a Mac when its checkout is updated and the matching boo
 
 Proposed order for the open work:
 
-1. Decide open questions 1, 2 and 5.
+1. Apply the decisions on questions 1, 2 and 5.
 2. Build the tests in QA-3, because later changes depend on them.
 3. Fix BOOT-8, SNAP-7, SNAP-8 and SNAP-9.
 4. Correct the stale documents.
@@ -158,10 +158,10 @@ Every PRD requirement appears once. A test name without a file is in `tests/`.
 | BOOT-3 | Built and tested | `s_ops` | `test_install_merge_and_idempotence` in `tests/test_bootstrap_ops.py` |
 | BOOT-4 | Built and tested | `s_ops` | `test_existing_different_token_command_needs_consent` |
 | BOOT-5 | Built and tested | `s_skills` | `tests/test_bootstrap_skills.py`, four tests |
-| BOOT-6 | Built but untested | `clone_or_update` | No test calls the repos step. Open question 2 covers the project repositories. |
+| BOOT-6 | Built but untested | `clone_or_update` | No test calls the repos step. The decision on question 2 covers the project repositories. |
 | BOOT-7 | Built but untested | `s_secrets` | No test runs this step. The ops step has its own tested key check. |
 | BOOT-8 | Not built | `want` in `bootstrap.sh` | `want` ignores unknown names, so `--only typo` runs no step and prints "everything is in place". A test relies on `--only none` and would need to change. |
-| BOOT-9 | Not built | `summary` in `bootstrap.sh` | `summary` always returns 0. Waits on open question 1. |
+| BOOT-9 | Not built | `summary` in `bootstrap.sh` | `summary` always returns 0. Decided in question 1, so it can be built. |
 | BOOT-10 | Partly built | `s_machine`, `restore` | The code exists. `machine/manifest.json` has never been committed, so on a new Mac the step has nothing to restore. |
 | KIT-1 | Built and tested | `kit_new`, `kit/` | `test_every_placeholder_is_a_kit_var`, `test_every_template_rendered` |
 | KIT-2 | Built and tested | `_seed_docs` | `test_existing_spec_is_kept` |
@@ -175,7 +175,7 @@ Every PRD requirement appears once. A test name without a file is in `tests/`.
 | SNAP-3 | Built but untested | `restore` | `tests/test_restore.py` covers the dry run only. |
 | SNAP-4 | Built but untested | `restore` | `test_with_overwrite` is a dry run and checks no backup file. |
 | SNAP-5 | Built and tested | `openclaw_restore` | `tests/test_openclaw_restore.py` |
-| SNAP-6 | Not built | `openclaw_restore` | A missing `manifest.json` skips the check with no message. Waits on open question 6. |
+| SNAP-6 | Not built | `openclaw_restore` | A missing `manifest.json` skips the check with no message. Decided in question 6, so it can be built. |
 | SNAP-7 | Not built | `restore` | Paths are joined to the home folder with no containment check. |
 | SNAP-8 | Not built | `snapshot` | The old `machine/home` is deleted before the new one is moved into place. |
 | SNAP-9 | Not built | `bin/ecc-snapshot` | There is no help switch. `--help` takes a snapshot, as `AGENTS.md` warns. |
@@ -189,7 +189,7 @@ Every PRD requirement appears once. A test name without a file is in `tests/`.
 | CMD-8 | Built and tested | `lib/gh_command_drain.py` | `test_refuses_symlinked_queue`, `test_refuses_unmarked_directory`, `test_wrapper_refuses_and_exits_two` |
 | CMD-9 | Built but untested | Router, plist template, drain | The parts are tested apart. The README and the router README list the live path as unverified. |
 | CMD-10 | Not built | `send_alert`, dead letter move | The move is only logged. `send_alert` exists and serves unfinished agent runs. |
-| CMD-11 | Not built | `bootstrap.sh`, `machine/launchd/` | Both are manual today. Waits on open question 7. |
+| CMD-11 | Not built | `bootstrap.sh`, `machine/launchd/` | Both are manual today. Decided in question 7, so it can be built. |
 | OPS-1 | Built and tested | `bin/openclaw-gh-app-token` | `tests/test_openclaw_gh_app_token.py` |
 | OPS-2 | Built and tested | `merge_settings` | `test_foreign_keys_kept_and_owned_keys_enforced`, `test_second_run_writes_nothing` |
 | OPS-3 | Built but untested | `machine/ops/workspace-ops.settings.json` | The README lists a sandboxed ops commit as unverified. |
@@ -239,9 +239,9 @@ Requirements defined by the orchestrator's specification:
 | A command that can never succeed is dropped with only a log line | CMD-10 |
 | Restore code fails on the day it is needed | QA-3 |
 
-## 14. Open questions
+## 14. Owner decisions
 
-The eight open questions are in [PRD section 11](../prd/PRD-v1.md#11-open-questions-for-the-owner). They are kept in one place so the two documents cannot disagree.
+The eight questions and their decisions are in [PRD section 11](../prd/PRD-v1.md#11-questions-answered-by-the-owner). They are kept in one place so the two documents cannot disagree.
 
 ## 15. Approval
 

@@ -188,10 +188,10 @@ The orchestrator's specification (`docs/sdd/SPEC.md` in `openclaw-ecc-orchestrat
 | REQ-ECC-001 | Built and tested | Runs as `ecctools.py drift`. I found no call to it in the weekly recertification job. |
 | REQ-ECC-002 | Built and tested | No gap found. |
 | REQ-ECC-003 | Built and tested | Runs as `ecctools.py spec-lint`. |
-| REQ-ECC-004 | Not built | The orchestrator's manual steps document records it as skipped on purpose. See open question 3. |
+| REQ-ECC-004 | Not built | The orchestrator's manual steps document records it as skipped on purpose. See the decision on question 3. |
 | REQ-ECC-005 | Built and tested | No gap found. |
 | REQ-ECC-006 | Built and tested | No gap found. |
-| REQ-ECC-007 | Partly built | The bootstrap warning is checked against source text only. The OpenClaw pin has not moved. See open question 4. |
+| REQ-ECC-007 | Partly built | The bootstrap warning is checked against source text only. The OpenClaw pin has not moved. See the decision on question 4. |
 | REQ-ECC-008 | Built and tested | No gap found. |
 
 ## 8. What must never happen
@@ -211,16 +211,18 @@ The orchestrator's specification (`docs/sdd/SPEC.md` in `openclaw-ecc-orchestrat
 
 Proposed: version 1 is done when every P1 criterion is built and tested, a clean Mac has been bootstrapped once, and CMD-9 and OPS-3 have been seen working live. The last two need you, because they touch real services.
 
-## 11. Open questions for the owner
+## 11. Questions answered by the owner
 
-- [ ] Q: 1. Should `bootstrap.sh` exit with a nonzero code when a step records a warning? Recommendation: yes. Run every step, then exit 1 if there were warnings, and keep 0 when only owner tasks remain.
-- [ ] Q: 2. Should bootstrap fast-forward the project repositories (`research-mcp` and `ctxd`)? The code does, while the comment in `stack.conf` says they are never changed. Recommendation: leave them alone and report when one is behind.
-- [ ] Q: 3. Should REQ-ECC-004 stay on the plan? Recommendation: withdraw it in the orchestrator's specification and record the reason already given in its manual steps document.
-- [ ] Q: 4. Should the OpenClaw pin move from 2026.9.6? The orchestrator's recommendations report a newer version on this Mac, which I did not check. Recommendation: run the drift report, test both plugins against the installed version, then pin that version.
-- [ ] Q: 5. Where should machine snapshots live? This repository is public, and a snapshot holds your settings, instruction files and personal skills even after secrets are removed. Recommendation: keep them in a private repository and take the first snapshot there.
-- [ ] Q: 6. Should `openclaw-restore` refuse an archive that has no recorded checksum? Recommendation: yes, with an explicit override flag for old backups.
-- [ ] Q: 7. Should bootstrap install the event router plugin and the command drain job? Recommendation: keep both manual until one live command has worked from comment to reply, then add an opt-in step.
-- [ ] Q: 8. Should `main` be protected with required checks? GitHub reports it as unprotected, and the last macOS job on `main` failed because no runner was assigned. Recommendation: require the two Linux jobs now, and add the macOS job once its queue is reliable.
+On 24 December 2026 the owner accepted every recommendation below. Each one is now the decision.
+
+- [x] Q: 1. Should `bootstrap.sh` exit with a nonzero code when a step records a warning? Recommendation: yes. Run every step, then exit 1 if there were warnings, and keep 0 when only owner tasks remain.
+- [x] Q: 2. Should bootstrap fast-forward the project repositories (`research-mcp` and `ctxd`)? The code does, while the comment in `stack.conf` says they are never changed. Recommendation: leave them alone and report when one is behind.
+- [x] Q: 3. Should REQ-ECC-004 stay on the plan? Recommendation: withdraw it in the orchestrator's specification and record the reason already given in its manual steps document.
+- [x] Q: 4. Should the OpenClaw pin move from 2026.9.6? The orchestrator's recommendations report a newer version on this Mac, which I did not check. Recommendation: run the drift report, test both plugins against the installed version, then pin that version.
+- [x] Q: 5. Where should machine snapshots live? This repository is public, and a snapshot holds your settings, instruction files and personal skills even after secrets are removed. Recommendation: keep them in a private repository and take the first snapshot there.
+- [x] Q: 6. Should `openclaw-restore` refuse an archive that has no recorded checksum? Recommendation: yes, with an explicit override flag for old backups.
+- [x] Q: 7. Should bootstrap install the event router plugin and the command drain job? Recommendation: keep both manual until one live command has worked from comment to reply, then add an opt-in step.
+- [x] Q: 8. Should `main` be protected with required checks? GitHub reports it as unprotected, and the last macOS job on `main` failed because no runner was assigned. Recommendation: require the two Linux jobs now, and add the macOS job once its queue is reliable.
 
 ## 12. Approval
 
