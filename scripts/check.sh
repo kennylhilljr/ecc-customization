@@ -82,7 +82,16 @@ sh_syntax() {
 }
 
 python_syntax() {
-    python3 -c "import ast; ast.parse(open('lib/ecctools.py').read()); ast.parse(open('lib/gh_command_drain.py').read())"
+    python3 -c '
+import ast, glob, sys
+
+paths = sorted(glob.glob("lib/*.py"))
+if not paths:
+    sys.exit("check: no Python files under lib/")
+for path in paths:
+    with open(path, encoding="utf-8") as fh:
+        ast.parse(fh.read(), filename=path)
+'
 }
 
 ruff_lint() {
